@@ -1,0 +1,314 @@
+/* ============ ЛУМЕН «Эхо глубины» — палитра и база ============ */
+:root {
+  --cave: #05070c;
+  --ice: #7fd8ff;
+  --diamond: #f2f6fa;
+  --gold: #c9a24f;
+  --hairline: rgba(242, 246, 250, 0.14);
+  --serif: 'Cormorant Garamond', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { scroll-behavior: auto; }
+
+body {
+  background: var(--cave);
+  color: var(--diamond);
+  font-family: var(--serif);
+  overflow-x: hidden;
+}
+
+/* --- фиксированный 3D-слой --- */
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  z-index: 0;
+}
+
+#vignette, #grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#vignette {
+  z-index: 2;
+  background: radial-gradient(ellipse at 50% 42%, transparent 55%, rgba(2, 4, 8, 0.55) 100%);
+}
+#grain {
+  z-index: 3;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+}
+
+/* --- HUD --- */
+#hud {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 28px;
+  pointer-events: none;
+}
+#hud .hud-right { display: flex; align-items: center; gap: 16px; pointer-events: auto; }
+
+.brand {
+  font-family: var(--serif);
+  font-size: 22px;
+  letter-spacing: 0.35em;
+  font-weight: 500;
+  color: var(--diamond);
+  display: flex;
+  flex-direction: column;
+  line-height: 1;
+}
+.brand-sub {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  font-weight: 300;
+  color: rgba(127, 216, 255, 0.65);
+  margin-top: 5px;
+}
+
+.hud-mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: rgba(242, 246, 250, 0.7);
+}
+#idxName { text-transform: lowercase; color: rgba(127, 216, 255, 0.8); }
+
+#muteBtn {
+  background: transparent;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  width: 38px; height: 38px;
+  display: grid; place-items: center;
+  color: rgba(242, 246, 250, 0.8);
+  cursor: pointer;
+  transition: border-color 0.25s, color 0.25s;
+}
+#muteBtn:hover { border-color: var(--ice); color: var(--ice); }
+
+/* --- рельс глубины --- */
+#depthRail {
+  position: fixed;
+  right: 26px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+.rail-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  color: rgba(242, 246, 250, 0.45);
+  writing-mode: vertical-rl;
+}
+.rail-track {
+  width: 1px;
+  height: 34vh;
+  background: var(--hairline);
+  position: relative;
+}
+#depthFill {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%;
+  height: 0%;
+  background: linear-gradient(to bottom, var(--ice), rgba(127, 216, 255, 0.2));
+  box-shadow: 0 0 8px rgba(127, 216, 255, 0.7);
+}
+.rail-depth {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ice);
+}
+
+/* --- секции-панели --- */
+main { position: relative; z-index: 5; }
+
+.panel {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  padding: 14vh 8vw;
+}
+
+.content {
+  max-width: 560px;
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 0.9s ease, transform 0.9s ease;
+}
+.content.in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* --- типографика --- */
+.mono { font-family: var(--mono); }
+
+.kicker {
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: rgba(127, 216, 255, 0.75);
+  margin-bottom: 22px;
+}
+
+.display {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(44px, 7vw, 92px);
+  line-height: 1.04;
+  letter-spacing: 0.01em;
+  color: var(--diamond);
+  text-shadow: 0 0 40px rgba(127, 216, 255, 0.25);
+}
+.h2 { font-size: clamp(34px, 5vw, 64px); }
+
+.lede {
+  margin-top: 24px;
+  font-size: clamp(17px, 1.6vw, 21px);
+  font-style: italic;
+  line-height: 1.65;
+  color: rgba(242, 246, 250, 0.85);
+}
+.body {
+  margin-top: 20px;
+  font-size: clamp(16px, 1.4vw, 19px);
+  line-height: 1.7;
+  color: rgba(242, 246, 250, 0.78);
+}
+.aside {
+  margin-top: 26px;
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: rgba(127, 216, 255, 0.55);
+  text-transform: lowercase;
+}
+
+.hint {
+  margin-top: 44px;
+  font-size: 11px;
+  letter-spacing: 0.26em;
+  color: rgba(242, 246, 250, 0.55);
+  animation: hintPulse 2.6s ease-in-out infinite;
+}
+.hint-arrow { color: var(--ice); }
+@keyframes hintPulse {
+  0%, 100% { opacity: 0.5; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(4px); }
+}
+/* --- макро-планшетки (характеристики) --- */
+.plates {
+  margin-top: 34px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(150px, 190px));
+  gap: 12px;
+}
+.plate {
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 14px 16px;
+  background: rgba(10, 15, 22, 0.35);
+  backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.plate-k {
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(127, 216, 255, 0.7);
+}
+.plate-v {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 500;
+  color: var(--diamond);
+}
+
+/* --- резерв: цена и CTA --- */
+.price {
+  margin-top: 18px;
+  font-size: clamp(38px, 5vw, 64px);
+  font-weight: 500;
+  color: var(--diamond);
+  text-shadow: 0 0 34px rgba(201, 162, 79, 0.3);
+}
+.cta {
+  display: inline-block;
+  margin-top: 30px;
+  padding: 15px 44px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #100b02;
+  background: linear-gradient(135deg, #e3c476, var(--gold));
+  border-radius: 3px;
+  box-shadow: 0 6px 30px rgba(201, 162, 79, 0.35);
+  transition: transform 0.25s, box-shadow 0.25s;
+}
+.cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 42px rgba(201, 162, 79, 0.5);
+}
+.contacts {
+  margin-top: 26px;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: rgba(242, 246, 250, 0.5);
+}
+
+/* --- футер --- */
+#foot {
+  position: relative;
+  z-index: 5;
+  padding: 34px 8vw 40px;
+  text-align: center;
+}
+#foot p {
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: rgba(242, 246, 250, 0.35);
+}
+
+/* --- мобильная адаптация --- */
+@media (max-width: 640px) {
+  #hud { padding: 14px 16px; }
+  .brand { font-size: 17px; }
+  #idxName { display: none; }
+  #depthRail { right: 12px; }
+  .rail-track { height: 26vh; }
+  .panel { padding: 12vh 7vw; }
+  .plates { grid-template-columns: repeat(2, minmax(120px, 1fr)); gap: 8px; }
+  .plate { padding: 10px 12px; }
+  .plate-v { font-size: 17px; }
+}
+
+/* --- prefers-reduced-motion --- */
+@media (prefers-reduced-motion: reduce) {
+  .content { opacity: 1; transform: none; transition: none; }
+  .hint { animation: none; }
+  .cta { transition: none; }
+  #grain { opacity: 0.25; }
+}
+
