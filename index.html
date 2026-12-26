@@ -3,11 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ЛУМЕН — «Эхо глубины» · спуск в кристальную пещеру</title>
-<meta name="description" content="Кольцо «Эхо глубины»: бриллиант 1.2 карата в платине 950. Спуск в кристальную пещеру — интерактивное погружение.">
+<title>ЛУМЕН — Эхо глубины</title>
+<meta name="description" content="Кольцо «Эхо глубины»: бриллиант 1.20 ct, платина 950, ручная огранка.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,500&family=Inter+Tight:wght@700;800&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {
@@ -24,10 +24,10 @@
 <div id="grain" aria-hidden="true"></div>
 
 <header id="hud">
-  <div class="brand">ЛУМЕН<span class="brand-sub">haute&nbsp;joaillerie</span></div>
+  <div class="brand">ЛУMEN</div>
   <nav class="hud-right">
-    <span id="idxNum" class="hud-mono">01/06</span>
-    <span id="idxName" class="hud-mono">устье</span>
+    <span id="idxNum" class="mono">01/05</span>
+    <span id="quality" class="mono">HQ</span>
     <button id="muteBtn" type="button" aria-label="Включить звук" aria-pressed="false">
       <svg id="icoMuted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6M21 9l-5 6"/></svg>
       <svg id="icoSound" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" hidden><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
@@ -36,74 +36,84 @@
 </header>
 
 <aside id="depthRail" aria-hidden="true">
-  <span class="rail-label">глубина</span>
+  <span class="rail-label mono">глубина</span>
   <div class="rail-track"><div id="depthFill"></div></div>
-  <span id="depthNum" class="rail-depth">0&nbsp;м</span>
+  <span id="depthNum" class="mono">0&nbsp;м</span>
 </aside>
 
 <main id="scrollRoot">
-  <section class="panel" id="s0" data-name="устье">
-    <div class="content" data-reveal>
-      <p class="kicker mono">ЛУМЕН · alta joaillerie · 01</p>
-      <h1 class="display">Эхо&nbsp;глубины</h1>
-      <p class="lede">Двадцать один метр под землёй свет не торопится: он спускается по кристальным стенам и находит то, что было ему обещано.</p>
-      <p class="hint mono"><span class="hint-arrow">↓</span>&nbsp;прокрутите — начнётся спуск</p>
+  <section class="panel" id="hero" data-name="эхо глубины">
+    <div class="content">
+      <p class="eyebrow mono">ЛУMEN · ВЫСОКОЕ ЮВЕЛИРНОЕ ИСКУССТВО</p>
+      <h1 class="display">Эхо <em>глубины</em></h1>
+      <p class="sub">Кольцо с бриллиантом 1.20 ct · платина 950 · ручная огранка</p>
+      <p class="hint mono">Прокрутите — спуск в пещеру</p>
     </div>
   </section>
 
-  <section class="panel" id="s1" data-name="спуск">
-    <div class="content" data-reveal>
-      <p class="kicker mono">02 · спуск</p>
-      <h2 class="display h2">Там, где кончается день</h2>
-      <p class="body">Стены сужаются, воздух густеет от тумана. Внизу, за завесой дыма, уже проступает голубое свечение — кристаллы помнят свет и отдают его по капле.</p>
-      <p class="mono aside">глубина растёт · туман плотнеет · лучи пробиваются вниз</p>
+  <section class="panel" id="s01" data-name="глубина">
+    <div class="content">
+      <p class="eyebrow mono">01 · ГЛУБИНА 21 М</p>
+      <h2 class="display">Порода, которая держит свет</h2>
+      <p class="body">Месторождение — трубка «Глубокая», 21 метр ниже уровня воды. Здесь кристаллы растут медленнее, чем на поверхности, и поэтому чище.</p>
     </div>
   </section>
 
-  <section class="panel" id="s2" data-name="кристальный зал">
-    <div class="content" data-reveal>
-      <p class="kicker mono">03 · кристальный зал</p>
-      <h2 class="display h2">Зал, где растёт свет</h2>
-      <p class="body">Десять тысяч лет капля за каплей — и вот он: зал из живого камня, укрытый кристаллами. В его центре, невесомо, вращается кольцо. «Эхо глубины».</p>
-      <p class="mono aside">1.20 ct · огранка « бриллиантовая » · платина 950</p>
+  <section class="panel" id="s02" data-name="кристаллический зал">
+    <div class="content">
+      <p class="eyebrow mono">02 · КРИСТАЛЛИЧЕСКИЙ ЗАЛ</p>
+      <h2 class="display">Один источник света</h2>
+      <p class="body">Кольцо показывают при одном луче, чтобы были видны настоящие грани, а не блики студии. Стенам зала около десяти тысяч лет.</p>
     </div>
   </section>
-  <section class="panel" id="s3" data-name="макро">
-    <div class="content" data-reveal>
-      <p class="kicker mono">04 · макро</p>
-      <h2 class="display h2">Огранка, помнящая глубину</h2>
-      <p class="body">Пятьдесят семь граней — и на каждой отражается зал. Камера приближается: видны включения чистоты, как застывшие пузырьки в янтаре, и холодный огонь внутри камня.</p>
-      <div class="plates">
-        <div class="plate"><span class="plate-k mono">карат</span><span class="plate-v">1.20</span></div>
-        <div class="plate"><span class="plate-k mono">огранка</span><span class="plate-v">бриллиант 57</span></div>
-        <div class="plate"><span class="plate-k mono">металл</span><span class="plate-v">платина 950</span></div>
-        <div class="plate"><span class="plate-k mono">чистота</span><span class="plate-v">VVS1</span></div>
+
+  <section class="white-insert" id="s03" data-name="паспорт камня">
+    <div class="white-inner">
+      <div class="white-top">
+        <p class="eyebrow mono">03 · ПАСПОРТ КАМНЯ</p>
+        <p class="white-brand mono">ЛУMEN</p>
       </div>
+      <h2 class="white-title">БРИЛЛИАНТ</h2>
+      <div class="white-grid">
+        <aside class="white-side">
+          <ul class="meta-list">
+            <li><span>Происхождение</span><b>трубка «Глубокая»</b></li>
+            <li><span>Огранка</span><b>ручная, Антверпен</b></li>
+            <li><span>Сертификат</span><b>GIA № 2215…</b></li>
+            <li><span>Гарантия</span><b>пожизненная на посадку</b></li>
+          </ul>
+        </aside>
+        <div class="white-stage" aria-hidden="true"><canvas id="whiteCanvas"></canvas><div class="ring-shadow"></div></div>
+        <div class="white-specs">
+          <div class="big-metrics">
+            <span>1.20</span><span>57</span><span>D</span><span>VVS1</span>
+          </div>
+          <ul class="spec-grid">
+            <li>1.20 ct</li>
+            <li>Огранка: круглая бриллиантовая, 57 граней</li>
+            <li>Цвет: D</li>
+            <li>Чистота: VVS1</li>
+            <li>Металл: платина 950</li>
+            <li>Посадка: 4 крапана</li>
+          </ul>
+        </div>
+      </div>
+      <p class="white-body">Камень не улучшали стеклом и не грели. Всё, что вы видите, — природа и огранка.</p>
     </div>
   </section>
 
-  <section class="panel" id="s4" data-name="происхождение">
-    <div class="content" data-reveal>
-      <p class="kicker mono">05 · происхождение</p>
-      <h2 class="display h2">Рождённое под водой камня</h2>
-      <p class="body">Каменный алтарь стоит в подземном озере. Вода повторяет звёзды пещеры — и кольцо ложится в неё, как эхо в колодец. Дым поднимается от холодного влажного камня.</p>
+  <section class="panel" id="s04" data-name="возвращение">
+    <div class="content">
+      <p class="eyebrow mono">04 · ВОЗВРАЩЕНИЕ</p>
+      <h2 class="display">Камень ложится на породу</h2>
+      <p class="body">Кольцо возвращается на камень, в котором выросло. Дальше — ваша рука.</p>
+      <p class="price display">1 480 000 ₽</p>
+      <a class="cta" href="#" id="ctaBtn">Забронировать просмотр</a>
     </div>
   </section>
 
-  <section class="panel" id="s5" data-name="резерв">
-    <div class="content" data-reveal>
-      <p class="kicker mono">06 · резерв</p>
-      <h2 class="display h2">Ваше «Эхо глубины»</h2>
-      <p class="price display">₽ 1 240 000</p>
-      <p class="body">Каждое кольцо — единственный экземпляр. Мы держим его для вас 72 часа.</p>
-      <a class="cta" href="#" id="ctaBtn">Забронировать</a>
-      <p class="contacts mono">pay4ook@example.com · +7 (900) 000-00-00 · Москва</p>
-    </div>
-  </section>
+  <footer id="foot" class="mono">ЛУMEN · Москва · по записи</footer>
 </main>
-<footer id="foot">
-  <p class="mono">© 2026 ЛУМЕН · alta joaillerie · сделано в темноте</p>
-</footer>
 <script type="module" src="app.js"></script>
 </body>
 </html>
