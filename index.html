@@ -1,13 +1,13 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ЛУМЕН — Эхо глубины</title>
-<meta name="description" content="Кольцо «Эхо глубины»: бриллиант 1.20 ct, платина 950, ручная огранка.">
+<title>lamen</title>
+<meta name="description" content="Р‘СЂРёР»Р»РёР°РЅС‚РѕРІРѕРµ РєРѕР»СЊС†Рѕ В· 1.20 ct В· РїР»Р°С‚РёРЅР° 950. РџР°СЃРїРѕСЂС‚ РєР°РјРЅСЏ. Р‘РµР· СѓР»СѓС‡С€РµРЅРёР№.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,500&family=Inter+Tight:wght@700;800&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 {
@@ -24,96 +24,117 @@
 <div id="grain" aria-hidden="true"></div>
 
 <header id="hud">
-  <div class="brand">ЛУMEN</div>
+  <div class="brand">lamen</div>
   <nav class="hud-right">
-    <span id="idxNum" class="mono">01/05</span>
-    <span id="quality" class="mono">HQ</span>
-    <button id="muteBtn" type="button" aria-label="Включить звук" aria-pressed="false">
-      <svg id="icoMuted" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 5 6M21 9l-5 6"/></svg>
-      <svg id="icoSound" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" hidden><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
-    </button>
+    <span class="hud-meta" id="hudIndex">01 / 06</span>
+    <button class="hud-btn" id="btnQuality" type="button" aria-pressed="false">РєР°С‡РµСЃС‚РІРѕ</button>
+    <button class="hud-btn" id="btnSound" type="button" aria-pressed="false">Р·РІСѓРє</button>
   </nav>
 </header>
 
-<aside id="depthRail" aria-hidden="true">
-  <span class="rail-label mono">глубина</span>
-  <div class="rail-track"><div id="depthFill"></div></div>
-  <span id="depthNum" class="mono">0&nbsp;м</span>
-</aside>
+<div id="depthRail" aria-hidden="true">
+  <div id="depthTrack"><div id="depthFill"></div></div>
+  <div id="depthLabel"><span id="depthVal">21</span><span class="depth-unit">Рј</span></div>
+</div>
 
-<main id="scrollRoot">
-  <section class="panel" id="hero" data-name="эхо глубины">
-    <div class="content">
-      <p class="eyebrow mono">ЛУMEN · ВЫСОКОЕ ЮВЕЛИРНОЕ ИСКУССТВО</p>
-      <h1 class="display">Эхо <em>глубины</em></h1>
-      <p class="sub">Кольцо с бриллиантом 1.20 ct · платина 950 · ручная огранка</p>
-      <p class="hint mono">Прокрутите — спуск в пещеру</p>
+<main id="story">
+
+  <section class="panel" id="hero" data-depth="21" data-index="01 / 06">
+    <div class="content hero-copy">
+      <p class="eyebrow">Р‘СЂРёР»Р»РёР°РЅС‚РѕРІРѕРµ РєРѕР»СЊС†Рѕ</p>
+      <h1 class="display">lamen</h1>
+      <p class="lead hero-lead">Р‘СЂРёР»Р»РёР°РЅС‚РѕРІРѕРµ РєРѕР»СЊС†Рѕ В· 1.20 ct В· РїР»Р°С‚РёРЅР° 950</p>
+      <p class="scroll-hint"><span class="scroll-line"></span><span>РЎРєСЂРѕР»Р»</span></p>
     </div>
   </section>
 
-  <section class="panel" id="s01" data-name="глубина">
-    <div class="content">
-      <p class="eyebrow mono">01 · ГЛУБИНА 21 М</p>
-      <h2 class="display">Порода, которая держит свет</h2>
-      <p class="body">Месторождение — трубка «Глубокая», 21 метр ниже уровня воды. Здесь кристаллы растут медленнее, чем на поверхности, и поэтому чище.</p>
+  <section class="panel" id="hall" data-depth="18" data-index="02 / 06">
+    <div class="content align-right">
+      <p class="eyebrow">РїРѕСЂРѕРґР° / Р·Р°Р» / РєР°РјРµРЅСЊ / РїСЂРѕСЃРјРѕС‚СЂ</p>
+      <p class="lead lead-wide">РћРґРёРЅ РѕР±СЉРµРєС‚ РІ РєР°РјРµРЅРЅРѕРј Р·Р°Р»Рµ.</p>
     </div>
   </section>
 
-  <section class="panel" id="s02" data-name="кристаллический зал">
+  <section class="panel" id="origin" data-depth="13" data-index="03 / 06">
     <div class="content">
-      <p class="eyebrow mono">02 · КРИСТАЛЛИЧЕСКИЙ ЗАЛ</p>
-      <h2 class="display">Один источник света</h2>
-      <p class="body">Кольцо показывают при одном луче, чтобы были видны настоящие грани, а не блики студии. Стенам зала около десяти тысяч лет.</p>
+      <p class="eyebrow">РџРѕСЂРѕРґР°</p>
+      <h2 class="display section-title">21 РјРµС‚СЂ<br>РЅРёР¶Рµ РІРѕРґС‹</h2>
+      <p class="lead">РљСЂРёСЃС‚Р°Р»Р» РІС‹СЂРѕСЃ РІ РїРѕСЂРѕРґРµ. РњС‹ РЅРµ РіСЂРµР»Рё РµРіРѕ Рё РЅРµ Р·Р°РїРѕР»РЅРёР»Рё СЃС‚РµРєР»РѕРј.</p>
     </div>
   </section>
 
-  <section class="white-insert" id="s03" data-name="паспорт камня">
-    <div class="white-inner">
-      <div class="white-top">
-        <p class="eyebrow mono">03 · ПАСПОРТ КАМНЯ</p>
-        <p class="white-brand mono">ЛУMEN</p>
+  <section class="panel panel-macro" id="light" data-depth="8" data-index="04 / 06">
+    <div class="content align-center macro-copy">
+      <p class="eyebrow">РЎРІРµС‚</p>
+      <h2 class="display section-title">РћРґРёРЅ Р»СѓС‡</h2>
+      <p class="lead">РљРѕР»СЊС†Рѕ СЃРЅРёРјР°СЋС‚ РїСЂРё РѕРґРЅРѕРј РёСЃС‚РѕС‡РЅРёРєРµ СЃРІРµС‚Р°. Р’РёРґРЅРѕ РіСЂР°РЅРё, Р° РЅРµ Р±Р»РёРєРё.</p>
+    </div>
+  </section>
+
+  <section class="panel panel-white" id="white" data-depth="4" data-index="05 / 06">
+    <div class="white-insert" id="whiteInsert">
+      <div class="white-left">
+        <p class="eyebrow ink">РЎРїРµС†РёС„РёРєР°С†РёСЏ</p>
+        <h2 class="display ink section-title white-title">Р‘СЂРёР»Р»РёР°РЅС‚</h2>
+        <p class="spec-lines ink" id="specLines">
+          <span>1.20 ct</span>
+          <span>57 РіСЂР°РЅРµР№</span>
+          <span>С†РІРµС‚ D</span>
+          <span>С‡РёСЃС‚РѕС‚Р° VVS1</span>
+          <span>РїР»Р°С‚РёРЅР° 950</span>
+          <span>4 РєСЂР°РїР°РЅР°</span>
+        </p>
+        <ul class="side-list">
+          <li><span class="sl-k">РџСЂРѕРёСЃС…РѕР¶РґРµРЅРёРµ</span><span class="sl-v">РљРёРјР±РµСЂР»РёС‚РѕРІР°СЏ РїРѕСЂРѕРґР°</span></li>
+          <li><span class="sl-k">РћРіСЂР°РЅРєР°</span><span class="sl-v">57 РіСЂР°РЅРµР№, СЂСѓС‡РЅР°СЏ РїРѕР»РёСЂРѕРІРєР°</span></li>
+          <li><span class="sl-k">РЎРµСЂС‚РёС„РёРєР°С‚</span><span class="sl-v">GIA</span></li>
+          <li><span class="sl-k">Р“Р°СЂР°РЅС‚РёСЏ</span><span class="sl-v">РџРѕР¶РёР·РЅРµРЅРЅРѕРµ РѕР±СЃР»СѓР¶РёРІР°РЅРёРµ</span></li>
+        </ul>
+        <p class="lead ink white-lead">РџР°СЃРїРѕСЂС‚ РєР°РјРЅСЏ. Р‘РµР· СѓР»СѓС‡С€РµРЅРёР№.</p>
       </div>
-      <h2 class="white-title">БРИЛЛИАНТ</h2>
-      <div class="white-grid">
-        <aside class="white-side">
-          <ul class="meta-list">
-            <li><span>Происхождение</span><b>трубка «Глубокая»</b></li>
-            <li><span>Огранка</span><b>ручная, Антверпен</b></li>
-            <li><span>Сертификат</span><b>GIA № 2215…</b></li>
-            <li><span>Гарантия</span><b>пожизненная на посадку</b></li>
-          </ul>
-        </aside>
-        <div class="white-stage" aria-hidden="true"><canvas id="whiteCanvas"></canvas><div class="ring-shadow"></div></div>
-        <div class="white-specs">
-          <div class="big-metrics">
-            <span>1.20</span><span>57</span><span>D</span><span>VVS1</span>
-          </div>
-          <ul class="spec-grid">
-            <li>1.20 ct</li>
-            <li>Огранка: круглая бриллиантовая, 57 граней</li>
-            <li>Цвет: D</li>
-            <li>Чистота: VVS1</li>
-            <li>Металл: платина 950</li>
-            <li>Посадка: 4 крапана</li>
-          </ul>
+      <div class="white-center">
+        <div class="white-canvas-wrap">
+          <canvas id="whiteCanvas" aria-label="РљРѕР»СЊС†Рѕ lamen РЅР° СЃРІРµС‚Р»РѕРј С„РѕРЅРµ" role="img"></canvas>
+          <div class="white-shadow" aria-hidden="true"></div>
         </div>
       </div>
-      <p class="white-body">Камень не улучшали стеклом и не грели. Всё, что вы видите, — природа и огранка.</p>
+      <div class="white-right" aria-hidden="true">
+        <div class="big-spec">
+          <span class="big-spec-line">1.20</span>
+          <span class="big-spec-line">57</span>
+          <span class="big-spec-line">D</span>
+          <span class="big-spec-line">VVS1</span>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="panel" id="s04" data-name="возвращение">
-    <div class="content">
-      <p class="eyebrow mono">04 · ВОЗВРАЩЕНИЕ</p>
-      <h2 class="display">Камень ложится на породу</h2>
-      <p class="body">Кольцо возвращается на камень, в котором выросло. Дальше — ваша рука.</p>
-      <p class="price display">1 480 000 ₽</p>
-      <a class="cta" href="#" id="ctaBtn">Забронировать просмотр</a>
+  <section class="panel" id="silence" data-depth="1" data-index="06 / 06">
+    <div class="content align-center final-copy">
+      <p class="eyebrow">РќР° РєР°РјРЅРµ</p>
+      <h2 class="display section-title">РќР° РїРѕСЂРѕРґСѓ</h2>
+      <p class="lead">РљРѕР»СЊС†Рѕ Р»РѕР¶РёС‚СЃСЏ РЅР° РєР°РјРµРЅСЊ, РІ РєРѕС‚РѕСЂРѕРј РІС‹СЂРѕСЃР»Рѕ.</p>
+      <div class="price-block">
+        <div class="price">1 480 000 в‚Ѕ</div>
+        <a class="cta" id="reserveBtn" href="mailto:hello@lamen.ru?subject=%D0%97%D0%B0%D0%B1%D1%80%D0%BE%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%B0%D1%82%D1%8C%20lamen">Р—Р°Р±СЂРѕРЅРёСЂРѕРІР°С‚СЊ</a>
+        <p class="micro">РџРѕРєР°Р· РїРѕ Р·Р°РїРёСЃРё РІ РњРѕСЃРєРІРµ</p>
+      </div>
     </div>
   </section>
 
-  <footer id="foot" class="mono">ЛУMEN · Москва · по записи</footer>
 </main>
-<script type="module" src="app.js"></script>
+
+<footer id="footer">
+  <div class="footer-left">lamen В· РњРѕСЃРєРІР° В· РїРѕ Р·Р°РїРёСЃРё</div>
+  <div class="footer-right">В© 2026</div>
+</footer>
+
+<noscript>
+  <style>#scene,#vignette,#grain,#depthRail,#whiteInsert .white-center{display:none!important}body{overflow:auto}.panel{min-height:auto;padding:96px 24px}.panel-white{background:#f2f0ec;color:#14161a}.white-insert{opacity:1;position:relative;display:grid;grid-template-columns:1fr;gap:24px;padding:24px}</style>
+  <div style="padding:24px;color:#eef4f7;font-family:Manrope,system-ui,sans-serif">lamen вЂ” Р‘СЂРёР»Р»РёР°РЅС‚РѕРІРѕРµ РєРѕР»СЊС†Рѕ В· 1.20 ct В· РїР»Р°С‚РёРЅР° 950. Р”Р»СЏ РїРѕР»РЅРѕРіРѕ РѕРїС‹С‚Р° РІРєР»СЋС‡РёС‚Рµ JavaScript.</div>
+</noscript>
+
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>
+

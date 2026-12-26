@@ -1,9 +1,3 @@
-/* ============================================================
-   ЛУМЕН «Эхо глубины» · v3
-   Реалистичная пещера, непрерывная постановка кольца,
-   scroll-driven хореография, белая вставка с camera roll.
-   Three.js 0.160.0 (importmap), vanilla JS.
-   ============================================================ */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -19,907 +13,1183 @@ const DPR_CAP = 1.75;
 const ICE = 0x86c7dd;
 const FOG_COLOR = 0x070b10;
 const FOG_DENSITY = 0.03;
+const VOID_R = 6;
+const FLOOR_Y = 0;
+const CEIL_Y = 9;
+const CAM_R_MAX = 4.4;
+const CAM_R_CLAMP = 4.6;
+const CAM_Y_MIN = 1.2;
+const CAM_Y_MAX = 8.2;
 
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const bell = (u, a, b) => (u <= a || u >= b) ? 0 : Math.sin(Math.PI * (u - a) / (b - a));
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => t * t * (3 - 2 * t);
+const remap = (v, a, b) => clamp01((v - a) / (b - a));
+const segment = (v, a, b, c, d) => {
+  const t = remap(v, a, b);
+  const o = 1 - remap(v, c, d);
+  return smooth(Math.min(t, o));
+};
+const damp = (a, b, lambda, dt) => lerp(a, b, 1 - Math.exp(-lambda * dt));
 
-function hash(x, y, z) {
-  const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
-  return n - Math.floor(n);
-}
-function noise3(x, y, z) {
-  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
-  const fx = x - ix, fy = y - iy, fz = z - iz;
-  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
-  const lerp = (a, b, t) => a + (b - a) * t;
-  return lerp(
-    lerp(lerp(hash(ix, iy, iz), hash(ix + 1, iy, iz), ux), lerp(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), ux), uy),
-    lerp(lerp(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), ux), lerp(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), ux), uy),
-    uz
-  );
-}
-function fbm(x, y, z) {
-  let v = 0, a = 0.5;
-  for (let i = 0; i < 4; i++) { v += a * noise3(x, y, z); x *= 2.03; y *= 2.03; z *= 2.03; a *= 0.5; }
-  return v;
-}
-
-function displaceGeometry(geo, amp, freq, seed) {
-  const pos = geo.attributes.position;
-  const ao = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const n = fbm(x * freq + seed, y * freq + seed * 0.7, z * freq - seed);
-    const fine = noise3(x * freq * 4 + seed, y * freq * 4, z * freq * 4);
-    const d = (n - 0.5) * 2 * amp + (fine - 0.5) * amp * 0.35;
-    pos.setXYZ(i, x + d, y + d * 0.65, z + d);
-    // запечённое AO: глубина трещин + притенение у пола
-    const cav = fbm(x * freq * 2.2 + seed, y * freq * 2.2, z * freq * 2.2);
-    ao[i] = clamp(0.42 + cav * 0.55 + clamp((y + 14) / 22, 0, 1) * 0.14, 0.28, 1.0);
-  }
-  geo.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/* ---------- рендерер и сцена ---------- */
+const root = document.documentElement;
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+const hudIndex = document.getElementById('hudIndex');
+const depthVal = document.getElementById('depthVal');
+const depthFill = document.getElementById('depthFill');
+const depthRail = document.getElementById('depthRail');
+const btnQuality = document.getElementById('btnQuality');
+const btnSound = document.getElementById('btnSound');
+const whiteInsert = document.getElementById('whiteInsert');
+const whiteCanvas = document.getElementById('whiteCanvas');
+const whiteShadow = document.querySelector('.white-shadow');
+const specSpans = Array.from(document.querySelectorAll('#specLines span'));
+const panels = Array.from(document.querySelectorAll('.panel[data-depth]'));
+
+const state = {
+  progress: 0,
+  targetProgress: 0,
+  velocity: 0,
+  section: 0,
+  quality: 1,
+  sound: false,
+  audio: null,
+  pointerX: 0,
+  pointerY: 0,
+  pointerTX: 0,
+  pointerTY: 0,
+  width: innerWidth,
+  height: innerHeight,
+  time: 0
+};
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !MOBILE,
+  alpha: false,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, DPR_CAP));
+renderer.setSize(state.width, state.height, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+renderer.setClearColor(FOG_COLOR, 1);
+// three r160 uses physically-correct lighting by default
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(FOG_COLOR);
 scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
+scene.background = new THREE.Color(FOG_COLOR);
 
-const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.05, 120);
-const pmrem = new THREE.PMREMGenerator(renderer);
-const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-scene.environment = envRT.texture;
-scene.environmentIntensity = 0.55;
-
-/* ---------- трипланарный процедурный материал породы ---------- */
-const rockUniforms = {
-  uFogColor: { value: new THREE.Color(FOG_COLOR) },
-  uFogDensity: { value: FOG_DENSITY },
-  uIce: { value: new THREE.Color(ICE) },
-  uLightDir: { value: new THREE.Vector3(-0.25, 1.0, 0.28).normalize() },
-  uPointA: { value: new THREE.Vector3(-1.2, -6.2, -4.0) },
-  uPointAColor: { value: new THREE.Color(0x9fc9dc) },
-  uPointAInt: { value: 4.2 },
-  uPointB: { value: new THREE.Vector3(0, -8.2, -3.4) },
-  uPointBColor: { value: new THREE.Color(0xdceaf2) },
-  uPointBInt: { value: 5.0 },
-};
-
-const GLSL_ROCK_NOISE = `
-  float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
-  float n2(vec2 p){
-    vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
-    return mix(mix(h21(i), h21(i + vec2(1.0,0.0)), f.x),
-               mix(h21(i + vec2(0.0,1.0)), h21(i + vec2(1.0,1.0)), f.x), f.y);
-  }
-  float f2(vec2 p){ float v = 0.0, a = 0.5;
-    for(int i = 0; i < 3; i++){ v += a * n2(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
-    return v; }
-  float vorEdge(vec2 p){
-    vec2 n = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
-    for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = vec2(h21(n + g), h21(n + g + 31.7));
-      vec2 r = g + o - f; float d = dot(r, r);
-      if(d < d1){ d2 = d1; d1 = d; } else if(d < d2){ d2 = d; }
-    }
-    return sqrt(d2) - sqrt(d1);
-  }
-`;
-
-const rockMat = new THREE.ShaderMaterial({
-  uniforms: rockUniforms,
-  vertexShader: `
-    attribute float aAO;
-    varying vec3 vW, vN; varying float vAO, vDepth;
-    void main(){
-      vec4 wp = modelMatrix * vec4(position, 1.0);
-      vW = wp.xyz;
-      vN = normalize(mat3(modelMatrix) * normal);
-      vAO = aAO;
-      vec4 mv = viewMatrix * wp;
-      vDepth = -mv.z;
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `
-    precision highp float;
-    uniform vec3 uFogColor, uIce, uLightDir, uPointA, uPointAColor, uPointB, uPointBColor;
-    uniform float uFogDensity, uPointAInt, uPointBInt;
-    varying vec3 vW, vN; varying float vAO, vDepth;
-    ${GLSL_ROCK_NOISE}
-    void main(){
-      vec3 N0 = normalize(vN);
-      vec3 an = abs(N0);
-      // доминирующая проекция трипланара: слои и трещины без тройного пересчёта
-      vec2 uv = (an.x > an.y && an.x > an.z) ? vW.yz : ((an.y > an.z) ? vW.zx : vW.xy);
-      float strata = sin(vW.y * 3.1 + f2(uv * 0.42) * 4.2) * 0.5 + 0.5;
-      float micro = f2(uv * 2.8);
-      float crack = 1.0 - smoothstep(0.0, 0.065, vorEdge(uv * 1.35));
-      float bump = strata * 0.55 + micro * 0.45 - crack * 0.8;
-      vec3 dpx = dFdx(vW), dpy = dFdy(vW);
-      float dbx = dFdx(bump), dby = dFdy(bump);
-      vec3 r1 = cross(dpy, N0), r2 = cross(N0, dpx);
-      float det = dot(dpx, r1);
-      vec3 grad = sign(det) * (dbx * r1 + dby * r2);
-      vec3 N = normalize(abs(det) * N0 - grad * 0.9);
-      vec3 V = normalize(cameraPosition - vW);
-      float rough = mix(0.55, 0.9, clamp(micro * 0.7 + strata * 0.3, 0.0, 1.0));
-      float shininess = mix(96.0, 10.0, rough);
-      vec3 base = mix(vec3(0.0065, 0.0095, 0.0135), vec3(0.019, 0.026, 0.034),
-                      clamp(strata * 0.62 + micro * 0.38, 0.0, 1.0));
-      base *= (1.0 - crack * 0.62) * vAO;
-      vec3 col = base * vec3(0.16, 0.21, 0.28);
-      vec3 L = normalize(uLightDir);
-      float ndl = max(dot(N, L), 0.0);
-      float wet = pow(max(dot(N, normalize(L + V)), 0.0), shininess) * 0.25;
-      col += base * vec3(0.85, 0.95, 1.05) * ndl * 1.15 + vec3(0.55, 0.72, 0.84) * wet * 0.25;
-      vec3 dA = uPointA - vW; float distA = length(dA); vec3 lA = dA / max(distA, 0.001);
-      float attA = uPointAInt / (1.0 + 0.11 * distA + 0.05 * distA * distA);
-      col += (base * max(dot(N, lA), 0.0) * 1.4
-            + vec3(0.5, 0.7, 0.82) * pow(max(dot(N, normalize(lA + V)), 0.0), shininess) * 0.35)
-            * uPointAColor * attA;
-      vec3 dB = uPointB - vW; float distB = length(dB); vec3 lB = dB / max(distB, 0.001);
-      float attB = uPointBInt / (1.0 + 0.10 * distB + 0.045 * distB * distB);
-      col += (base * max(dot(N, lB), 0.0) * 1.4
-            + vec3(0.5, 0.7, 0.82) * pow(max(dot(N, normalize(lB + V)), 0.0), shininess) * 0.35)
-            * uPointBColor * attB;
-      col += uIce * crack * 0.0025 * vAO;
-      float fog = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
-      col = mix(col, uFogColor, clamp(fog, 0.0, 1.0));
-      gl_FragColor = vec4(col, 1.0);
-    }`,
-  side: THREE.FrontSide,
-});
-
-/* ---------- материалы ---------- */
-const crystalMat = new THREE.MeshPhysicalMaterial({
-  color: 0xd3e8ef, metalness: 0, roughness: 0.12,
-  transmission: 0.9, thickness: 0.55, ior: 1.6,
-  attenuationColor: new THREE.Color(ICE), attenuationDistance: 1.6,
-  iridescence: 0.15, emissive: 0x0b2430, emissiveIntensity: 0.12,
-  envMapIntensity: 0.6, flatShading: true, side: THREE.FrontSide,
-});
-const platinumMat = new THREE.MeshStandardMaterial({
-  color: 0xe8ecf2, metalness: 1, roughness: 0.15, envMapIntensity: 1.5,
-});
-const diamondMat = new THREE.MeshPhysicalMaterial({
-  color: 0xffffff, metalness: 0, roughness: 0.02,
-  transmission: 0.96, thickness: 1.35, ior: 2.42,
-  attenuationColor: new THREE.Color(0xeef4f7), attenuationDistance: 3,
-  iridescence: 0.28, iridescenceIOR: 2.0,
-  specularIntensity: 1, envMapIntensity: 2.3,
-  flatShading: true, side: THREE.DoubleSide,
-});
-
-/* ============================================================
-   2. ПЕЩЕРА: МАССИВ ПОРОДЫ, ВЫСТУПЫ, СТАЛАКТИТЫ, ВРОСШИЕ КРИСТАЛЛЫ
-   ============================================================ */
-rockMat.side = THREE.DoubleSide;
-function invertNormals(geo) {
-  const n = geo.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
-  n.needsUpdate = true;
-  return geo;
-}
-const cave = new THREE.Group();
-scene.add(cave);
-
-/* шахта (~20 м) и зал */
-const shaft = new THREE.Mesh(
-  invertNormals(displaceGeometry(new THREE.CylinderGeometry(4.8, 6.4, 20, 48, 28, true), 0.36, 0.22, 11.3)),
-  rockMat
-);
-shaft.position.set(0, 4, 0);
-cave.add(shaft);
-
-const hall = new THREE.Mesh(
-  invertNormals(displaceGeometry(new THREE.SphereGeometry(14, 56, 36), 0.32, 0.18, 4.7)),
-  rockMat
-);
-hall.position.set(0, -13, 0);
-hall.scale.set(1, 0.72, 1);
-cave.add(hall);
-
-const floor = new THREE.Mesh(
-  displaceGeometry(new THREE.CircleGeometry(14, 64), 0.18, 0.32, 8.2),
-  rockMat
-);
-floor.rotation.x = -Math.PI / 2;
-floor.position.y = -13.9;
-cave.add(floor);
-
-/* естественный выступ для кольца в s02 и камень-порода в s04 */
-const RING_A = new THREE.Vector3(0, -7.9, -3.4);
-const RING_B = new THREE.Vector3(-2.2, -11.4, -2.4);
-
-function outcrop(x, y, z, rx, ry, rz, seed) {
-  const g = new THREE.Group();
-  const cap = new THREE.Mesh(
-    displaceGeometry(new THREE.IcosahedronGeometry(1.5, 3), 0.14, 0.8, seed), rockMat
-  );
-  cap.scale.set(rx, ry, rz);
-  cap.position.set(x, y, z);
-  cap.castShadow = true; cap.receiveShadow = true;
-  g.add(cap);
-  const column = new THREE.Mesh(
-    displaceGeometry(new THREE.CylinderGeometry(0.95 * rx, 1.6 * rx, 4.9, 28, 18), 0.22, 0.5, seed + 3.1),
-    rockMat
-  );
-  column.position.set(x, y - 2.4, z);
-  g.add(column);
-  cave.add(g);
-  return g;
-}
-outcrop(RING_A.x, RING_A.y - 0.55, RING_A.z, 1.35, 0.42, 1.15, 21.4);
-outcrop(RING_B.x, RING_B.y - 0.55, RING_B.z, 1.25, 0.40, 1.1, 37.9);
-
-/* уступы на стенах шахты */
-const ledgeSpots = [
-  { y: 9.5, r: 5.0, a: 0.6, s: 1.5 }, { y: 5.5, r: 4.9, a: 2.9, s: 1.3 },
-  { y: 1.8, r: 5.2, a: 4.6, s: 1.6 }, { y: -1.5, r: 5.6, a: 1.5, s: 1.4 },
-  { y: -4.2, r: 6.0, a: 3.7, s: 1.7 }, { y: -6.5, r: 8.5, a: 0.9, s: 2.2 },
-  { y: -8.5, r: 10.5, a: 4.1, s: 2.4 },
-];
-for (let i = 0; i < ledgeSpots.length; i++) {
-  const l = ledgeSpots[i];
-  const slab = new THREE.Mesh(
-    displaceGeometry(new THREE.BoxGeometry(l.s * 2, 0.5, l.s * 1.3, 10, 4, 8), 0.16, 0.65, 50 + i * 2.3),
-    rockMat
-  );
-  slab.position.set(Math.cos(l.a) * l.r, l.y, Math.sin(l.a) * l.r);
-  slab.rotation.y = -l.a;
-  slab.rotation.z = (i % 2 ? 1 : -1) * 0.08;
-  cave.add(slab);
-}
-
-/* сталактиты: неровные вытянутые формы, свисают с потолка, НЕ светятся */
-function stalactite(x, y, z, h, r, seed) {
-  const geo = new THREE.CylinderGeometry(r, 0.012, h, 10, 14, false);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-    const t = (vy + h / 2) / h;
-    const bulge = 0.65 + 0.55 * noise3(vx * 2 + seed, vy * 1.4, vz * 2 - seed);
-    const twist = 0.12 * Math.sin(vy * 1.6 + seed);
-    p.setXYZ(i, vx * bulge + twist * t, vy, vz * bulge + twist * 0.6 * t);
-  }
-  geo.setAttribute('aAO', new THREE.BufferAttribute(
-    new Float32Array(p.count).fill(0.55), 1));
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, rockMat);
-  m.position.set(x, y - h / 2, z);
-  m.rotation.z = Math.sin(seed) * 0.07;
-  m.rotation.x = Math.cos(seed * 1.7) * 0.07;
-  cave.add(m);
-}
-const stalCount = MOBILE ? 18 : 36;
-for (let i = 0; i < stalCount; i++) {
-  const a = i * 2.399963 + 0.3;
-  const r = 4.2 + (i % 5) * 1.45;
-  const h = 1.1 + ((i * 17) % 11) * 0.24;
-  const rad = 0.13 + ((i * 7) % 9) * 0.035;
-  const y = r < 7.2 ? -4.1 : -4.6 - (r - 7.2) * 0.45;
-  stalactite(Math.cos(a) * r, y, Math.sin(a) * r - 1.2, h, rad, i * 1.37);
-}
-
-/* вросшие в породу кристаллы: меньше, мельче, без подсветки-светлячков */
-const crystalSpots = [];
-for (let i = 0; i < (MOBILE ? 7 : 14); i++) {
-  const a = i * 2.399963 + 0.7;
-  const r = 5.8 + (i % 4) * 1.55;
-  crystalSpots.push({ x: Math.cos(a) * r, y: -13.7, z: Math.sin(a) * r - 1.0, tilt: 0.18, seed: i });
-}
-for (let i = 0; i < (MOBILE ? 3 : 6); i++) {
-  const a = i * 2.1 + 0.4;
-  crystalSpots.push({ x: Math.cos(a) * 4.8, y: -1.0 - i * 1.8, z: Math.sin(a) * 4.8, tilt: 1.25, a, seed: 20 + i });
-}
-for (const sp of crystalSpots) {
-  const g = new THREE.Group();
-  const shards = MOBILE ? 2 : 3;
-  for (let k = 0; k < shards; k++) {
-    const h = 0.3 + ((k * 13 + sp.seed * 7) % 7) * 0.06;
-    const r = 0.055 + ((k * 5 + sp.seed) % 5) * 0.014;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6, 1), crystalMat);
-    cone.position.set((k - 1) * 0.12, h * 0.25, Math.sin(k + sp.seed) * 0.09);
-    cone.rotation.set(Math.sin(sp.seed + k) * 0.3, k * 1.3, Math.cos(sp.seed + k) * 0.25);
-    g.add(cone);
-    if (k === 1) {
-      const oct = new THREE.Mesh(new THREE.OctahedronGeometry(r * 1.1, 0), crystalMat);
-      oct.position.set(0, h * 0.62, 0);
-      oct.scale.y = 1.4;
-      g.add(oct);
-    }
-  }
-  // основание уходит внутрь породы
-  if (sp.a !== undefined) {
-    g.position.set(sp.x * 0.96, sp.y, sp.z * 0.96);
-    g.rotation.set(0, 0, sp.tilt * Math.cos(sp.a));
-  } else {
-    g.position.set(sp.x, sp.y - 0.08, sp.z);
-  }
-  cave.add(g);
-}
-
-/* ============================================================
-   3. КОЛЬЦО · ЕДИНЫЙ ОБЪЕКТ, НИКАКИХ ТЕЛЕПОРТОВ
-   ============================================================ */
-function makeRing() {
-  const g = new THREE.Group();
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.052, 24, 72), platinumMat);
-  g.add(band);
-  const inner = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.011, 12, 64), platinumMat);
-  inner.position.z = 0.038;
-  g.add(inner);
-  for (const [px, pz] of [[-0.16, 0.16], [0.16, 0.16], [-0.16, -0.16], [0.16, -0.16]]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.031, 0.18, 10), platinumMat);
-    leg.position.set(px, 0.56, pz);
-    g.add(leg);
-    const prong = new THREE.Mesh(new THREE.SphereGeometry(0.043, 12, 10), platinumMat);
-    prong.position.set(px, 0.65, pz);
-    g.add(prong);
-  }
-  const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.265, 2), diamondMat);
-  diamond.position.set(0, 0.72, 0);
-  diamond.scale.set(1, 1.12, 1);
-  diamond.rotation.y = Math.PI / 4;
-  g.add(diamond);
-  const girdle = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.013, 10, 48), platinumMat);
-  girdle.rotation.x = Math.PI / 2;
-  girdle.position.y = 0.72;
-  g.add(girdle);
-  return g;
-}
-
-const ring = makeRing();
-ring.position.copy(RING_A);
-ring.rotation.z = 0.05;
-scene.add(ring);
-
-/* один источник света на кольцо + минимальный отклик пещеры */
-const moon = new THREE.DirectionalLight(0xbcd8ff, 0.7);
-moon.position.set(-2.5, 12, 2.8);
-scene.add(moon);
-const ambient = new THREE.HemisphereLight(0x27384a, 0x05070c, 0.28);
-scene.add(ambient);
-const ringSpot = new THREE.SpotLight(0xeef4f7, 52, 18, Math.PI / 8, 0.65, 1.5);
-ringSpot.position.set(-0.8, -4.2, -0.4);
-scene.add(ringSpot);
-scene.add(ringSpot.target);
-ringSpot.target.position.copy(RING_A);
-
-/* ============================================================
-   4. АТМОСФЕРА И ПОСТ-ОБРАБОТКА
-   ============================================================ */
-const GLSL_NOISE = `
-  float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-  float n3d(vec3 x){
-    vec3 i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f);
-    return mix(mix(mix(h3(i+vec3(0,0,0)), h3(i+vec3(1,0,0)), f.x),
-                   mix(h3(i+vec3(0,1,0)), h3(i+vec3(1,1,0)), f.x), f.y),
-               mix(mix(h3(i+vec3(0,0,1)), h3(i+vec3(1,0,1)), f.x),
-                   mix(h3(i+vec3(0,1,1)), h3(i+vec3(1,1,1)), f.x), f.y), f.z);
-  }
-  float fbm(vec3 p){ float v = 0.0, a = 0.5;
-    for(int i = 0; i < 4; i++){ v += a * n3d(p); p *= 2.02; a *= 0.5; }
-    return v; }
-`;
-
-/* 2 billboard FBM-плоскости низкой плотности */
-const smokePlanes = [];
-const smokeSpots = [
-  { p: [0, 1.0, -1.0], s: 26, seed: 0.7 },
-  { p: [0.5, -9.2, -2.8], s: 28, seed: 3.4 },
-];
-for (let i = 0; i < (MOBILE ? 1 : 2); i++) {
-  const sp = smokeSpots[i];
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uDensity: { value: 0.6 }, uSeed: { value: sp.seed } },
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-    fragmentShader: `
-      uniform float uTime, uDensity, uSeed; varying vec2 vUv;
-      ${GLSL_NOISE}
-      void main(){
-        vec2 uv = vUv;
-        float n = fbm(vec3(uv * 3.0, uTime * 0.05 + uSeed));
-        float edge = smoothstep(0.0, 0.26, uv.x) * smoothstep(1.0, 0.74, uv.x)
-                   * smoothstep(0.0, 0.26, uv.y) * smoothstep(1.0, 0.74, uv.y);
-        float a = smoothstep(0.4, 0.8, n) * 0.16 * uDensity * edge;
-        vec3 col = mix(vec3(0.04, 0.06, 0.085), vec3(0.10, 0.14, 0.18), n);
-        gl_FragColor = vec4(col, a);
-      }`,
-    transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(sp.s, sp.s), mat);
-  mesh.position.set(...sp.p);
-  mesh.renderOrder = 5 + i;
-  scene.add(mesh);
-  smokePlanes.push(mesh);
-}
-
-/* пыль: ≤260 / 120, медленный drift, без роя светлячков */
-const dustCount = MOBILE ? 120 : 260;
-const dustPos = new Float32Array(dustCount * 3);
-const dustSeed = new Float32Array(dustCount);
-const dustSize = new Float32Array(dustCount);
-const dustCol = new Float32Array(dustCount * 3);
-const cA = new THREE.Color(0xcfd8e3), cB = new THREE.Color(ICE);
-for (let i = 0; i < dustCount; i++) {
-  const a = Math.random() * Math.PI * 2;
-  const r = Math.pow(Math.random(), 0.7) * (i % 3 === 0 ? 9.0 : 5.2);
-  dustPos[i * 3] = Math.cos(a) * r;
-  dustPos[i * 3 + 1] = -13.0 + Math.random() * 20.0;
-  dustPos[i * 3 + 2] = Math.sin(a) * r - 1.2;
-  dustSeed[i] = Math.random();
-  dustSize[i] = 0.45 + Math.random() * 1.05;
-  const c = cA.clone().lerp(cB, Math.random() * 0.5);
-  dustCol[i * 3] = c.r; dustCol[i * 3 + 1] = c.g; dustCol[i * 3 + 2] = c.b;
-}
-const dustGeo = new THREE.BufferGeometry();
-dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 1));
-dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSize, 1));
-dustGeo.setAttribute('aColor', new THREE.BufferAttribute(dustCol, 3));
-const dustMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uDpr: { value: renderer.getPixelRatio() }, uOpacity: { value: 0.22 } },
-  vertexShader: `
-    attribute float aSeed, aSize; attribute vec3 aColor;
-    uniform float uTime, uDpr; varying vec3 vC; varying float vA;
-    void main(){
-      vec3 p = position;
-      p.x += sin(uTime * 0.16 + aSeed * 6.283) * 0.28;
-      p.y += cos(uTime * 0.13 + aSeed * 4.1) * 0.22;
-      p.z += sin(uTime * 0.14 + aSeed * 9.3) * 0.24;
-      vec4 mv = modelViewMatrix * vec4(p, 1.0);
-      vA = 0.55 + 0.45 * sin(uTime * 0.7 + aSeed * 11.0);
-      vC = aColor;
-      gl_PointSize = aSize * uDpr * (15.0 / max(0.7, -mv.z));
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `
-    uniform float uOpacity; varying vec3 vC; varying float vA;
-    void main(){
-      float d = length(gl_PointCoord - 0.5);
-      gl_FragColor = vec4(vC, smoothstep(0.5, 0.0, d) * vA * uOpacity);
-    }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-});
-scene.add(new THREE.Points(dustGeo, dustMat));
-
-/* искры ≤12, только на смене секции */
-const SPARK_MAX = 12;
-const sparkP = new Float32Array(SPARK_MAX * 3);
-const sparkV = new Float32Array(SPARK_MAX * 3);
-const sparkL = new Float32Array(SPARK_MAX);
-for (let i = 0; i < SPARK_MAX; i++) sparkP[i * 3 + 1] = 999;
-const burstGeo = new THREE.BufferGeometry();
-burstGeo.setAttribute('position', new THREE.BufferAttribute(sparkP, 3));
-burstGeo.setAttribute('aLife', new THREE.BufferAttribute(sparkL, 1));
-const burstMat = new THREE.ShaderMaterial({
-  uniforms: { uDpr: { value: renderer.getPixelRatio() } },
-  vertexShader: `
-    attribute float aLife; uniform float uDpr; varying float vA;
-    void main(){
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vA = clamp(aLife, 0.0, 1.0);
-      gl_PointSize = (1.5 + vA * 3.5) * uDpr * (3.0 / max(0.6, -mv.z));
-      gl_Position = projectionMatrix * mv;
-    }`,
-  fragmentShader: `
-    varying float vA;
-    void main(){
-      gl_FragColor = vec4(vec3(0.65, 0.85, 0.94), smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * vA * 0.6);
-    }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-});
-scene.add(new THREE.Points(burstGeo, burstMat));
-
-function burstSparks(center) {
-  if (REDUCED) return;
-  for (let i = 0; i < SPARK_MAX; i++) {
-    sparkP[i * 3] = center.x + (Math.random() - 0.5) * 1.6;
-    sparkP[i * 3 + 1] = center.y + (Math.random() - 0.5) * 1.6;
-    sparkP[i * 3 + 2] = center.z + (Math.random() - 0.5) * 1.6;
-    sparkV[i * 3] = (Math.random() - 0.5) * 0.8;
-    sparkV[i * 3 + 1] = (Math.random() - 0.15) * 0.7;
-    sparkV[i * 3 + 2] = (Math.random() - 0.5) * 0.8;
-    sparkL[i] = 0.5 + Math.random() * 0.4;
-  }
-  burstGeo.attributes.position.needsUpdate = true;
-  burstGeo.attributes.aLife.needsUpdate = true;
-}
-
-/* 3 луча от потолка, низкая интенсивность */
-const rayMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uIntensity: { value: 0 } },
-  vertexShader: `varying vec2 vUv; varying vec3 vN;
-    void main(){ vUv = uv; vN = normalize(normalMatrix * normal);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `
-    uniform float uTime, uIntensity; varying vec2 vUv; varying vec3 vN;
-    void main(){
-      float ang = atan(vN.z, vN.x);
-      float streaks = 0.6 + 0.4 * sin(ang * 9.0 + uTime * 0.05);
-      float vert = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.45, vUv.y);
-      gl_FragColor = vec4(0.55, 0.76, 0.86, vert * streaks * 0.045 * uIntensity);
-    }`,
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-});
-const raySpots = [
-  { p: [0.3, 3.5, -0.8], r: 2.4, h: 16, rz: 0.05 },
-  { p: [-1.8, -1.0, -2.2], r: 2.2, h: 15, rz: -0.1 },
-  { p: [1.9, -3.0, -1.6], r: 2.1, h: 14, rz: 0.12 },
-];
-for (let i = 0; i < (MOBILE ? 2 : raySpots.length); i++) {
-  const rs = raySpots[i];
-  const m = new THREE.Mesh(new THREE.ConeGeometry(rs.r, rs.h, 24, 1, true), rayMat);
-  m.position.set(...rs.p);
-  m.rotation.z = rs.rz;
-  m.renderOrder = 3;
-  scene.add(m);
-}
-
-/* пост: Bloom(.55,.5,.9) → Bokeh(s02 macro) → grade → Output */
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.5, 0.9);
-composer.addPass(bloom);
-const bokeh = new BokehPass(scene, camera, { focus: 3.0, aperture: 0.00012, maxblur: 0.01 });
-bokeh.enabled = false;
-composer.addPass(bokeh);
-const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;
-    void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, 0.85);
-      c += vec3(0.0015, 0.004, 0.009) * (1.0 - smoothstep(0.0, 0.42, l));
-      float v = smoothstep(1.0, 0.22, length((vUv - 0.5) * vec2(1.0, 0.86)));
-      c *= mix(0.75, 1.0, v);
-      float g = fract(sin(dot(vUv * vec2(1234.5, 5678.9) + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      c += g * 0.03;
-      gl_FragColor = vec4(max(c, 0.0), 1.0);
-    }`,
-});
-composer.addPass(grade);
-composer.addPass(new OutputPass());
-
-/* ============================================================
-   5. БЕЛАЯ ВСТАВКА · ОРТО-РЕНДЕР КОЛЬЦА НА ПОРЦЕЛАНЕ
-   ============================================================ */
-const whiteInsert = document.getElementById('s03');
-const whiteCanvas = document.getElementById('whiteCanvas');
-const whiteRenderer = new THREE.WebGLRenderer({ canvas: whiteCanvas, alpha: true, antialias: true });
-whiteRenderer.setClearColor(0xffffff, 0);
-whiteRenderer.toneMapping = THREE.ACESFilmicToneMapping;
-whiteRenderer.toneMappingExposure = 1.2;
-whiteRenderer.outputColorSpace = THREE.SRGBColorSpace;
+const camera = new THREE.PerspectiveCamera(44, state.width / state.height, 0.1, 60);
+camera.position.set(0, 6.2, 3.2);
 
 const whiteScene = new THREE.Scene();
-whiteScene.environment = envRT.texture;
-whiteScene.environmentIntensity = 1.0;
-const whiteCam = new THREE.OrthographicCamera(-2, 2, 1.45, -1.45, 0.1, 20);
-whiteCam.position.set(0, 0.32, 4.5);
-whiteCam.lookAt(0, 0.12, 0);
-const whiteRing = makeRing();
-whiteRing.scale.setScalar(1.12);
-whiteRing.position.y = -0.08;
-whiteScene.add(whiteRing);
-whiteScene.add(new THREE.HemisphereLight(0xffffff, 0xd8dde2, 1.9));
-const wl1 = new THREE.DirectionalLight(0xffffff, 2.6); wl1.position.set(2.5, 4, 3.5); whiteScene.add(wl1);
-const wl2 = new THREE.DirectionalLight(0xc9d8e2, 1.2); wl2.position.set(-3, 1.2, -2); whiteScene.add(wl2);
+whiteScene.background = new THREE.Color(0xf2f0ec);
+const whiteCamera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+whiteCamera.position.set(0, 0.45, 4.8);
+whiteCamera.lookAt(0, 0.18, 0);
 
-/* ============================================================
-   6. ХОРЕОГРАФИЯ: CATMULL-ROM, ROLL, CROSSFADE, HUD
-   ============================================================ */
-const camCurve = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(0, 3.2, 8.0),
-  new THREE.Vector3(0.6, -0.8, 6.2),
-  new THREE.Vector3(2.4, -5.6, 2.8),
-  new THREE.Vector3(1.5, -7.6, -0.6),
-  new THREE.Vector3(0.2, -7.9, -1.55),
-  new THREE.Vector3(-1.4, -8.6, -1.6),
-  new THREE.Vector3(-2.6, -10.2, -0.4),
-  new THREE.Vector3(-3.0, -11.5, 1.4),
-  new THREE.Vector3(-1.0, -11.2, 3.4),
-  new THREE.Vector3(0.2, -10.8, 3.8),
-]);
-const lookCurve = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(0, 0.6, 0),
-  new THREE.Vector3(0, -3.2, -0.8),
-  new THREE.Vector3(0, -6.8, -3.0),
-  RING_A.clone(),
-  RING_A.clone(),
-  RING_A.clone(),
-  RING_A.clone().lerp(RING_B, 0.4),
-  RING_B.clone(),
-  RING_B.clone(),
-  RING_B.clone(),
-]);
-
-const panels = {
-  hero: document.getElementById('hero'),
-  s01: document.getElementById('s01'),
-  s02: document.getElementById('s02'),
-  s04: document.getElementById('s04'),
-};
-const idxNum = document.getElementById('idxNum');
-const depthFill = document.getElementById('depthFill');
-const depthNum = document.getElementById('depthNum');
-const foot = document.getElementById('foot');
-const qualityEl = document.getElementById('quality');
-const depthRail = document.getElementById('depthRail');
-const stagger = [...whiteInsert.querySelectorAll('.white-title, .meta-list li, .big-metrics span, .spec-grid li, .white-body, .white-stage')];
-
-const camTarget = new THREE.Vector3(), lookTarget = new THREE.Vector3();
-let uTarget = 0, uCur = 0, rollCur = 0, section = -1;
-
-function scrollU() {
-  const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-  return clamp(window.scrollY / max, 0, 1);
-}
-
-function updateScene(u, time) {
-  /* камера по непрерывной кривой + один осознанный roll на входе в белую */
-  camCurve.getPoint(u, camTarget);
-  lookCurve.getPoint(u, lookTarget);
-  const rollTarget = 0.5 * bell(u, 0.45, 0.55) - 0.18 * bell(u, 0.62, 0.72);
-  rollCur += (rollTarget - rollCur) * 0.14;
-  camera.position.copy(camTarget);
-  camera.lookAt(lookTarget);
-  camera.rotateZ(rollCur);
-
-  /* кольцо: тот же объект непрерывно переходит с выступа A на камень B */
-  const rp = smooth(0.56, 0.86, u);
-  ring.position.lerpVectors(RING_A, RING_B, rp);
-  ring.position.y += Math.sin(rp * Math.PI) * 0.42;
-  ring.rotation.y = u * 2.4;
-  ring.rotation.z = 0.05;
-  ringSpot.target.position.copy(ring.position);
-  rockUniforms.uPointB.value.copy(ring.position).add(new THREE.Vector3(0, 0.3, 0));
-  rockUniforms.uPointBInt.value = 4.4 + bell(u, 0.36, 0.48) * 2.6;
-
-  /* crossfade пещера → белая вставка → пещера */
-  const whiteOpacity = smooth(0.45, 0.55, u) * (1 - smooth(0.62, 0.72, u));
-  canvas.style.opacity = (1 - whiteOpacity).toFixed(3);
-  whiteInsert.style.opacity = whiteOpacity.toFixed(3);
-  document.documentElement.classList.toggle('white-mode', whiteOpacity > 0.5);
-  depthRail.style.opacity = (1 - whiteOpacity).toFixed(3);
-
-  /* панели пещеры */
-  const opHero = 1 - smooth(0.08, 0.15, u);
-  const op01 = smooth(0.13, 0.18, u) * (1 - smooth(0.28, 0.34, u));
-  const op02 = smooth(0.32, 0.37, u) * (1 - smooth(0.43, 0.47, u));
-  const op04 = smooth(0.73, 0.79, u);
-  const setPanel = (el, op) => {
-    el.style.opacity = op.toFixed(3);
-    el.style.transform = `translate3d(0, ${((1 - op) * 16).toFixed(1)}px, 0)`;
-  };
-  setPanel(panels.hero, opHero);
-  setPanel(panels.s01, op01);
-  setPanel(panels.s02, op02);
-  setPanel(panels.s04, op04);
-  foot.style.opacity = (smooth(0.9, 0.98, u) * (1 - whiteOpacity)).toFixed(3);
-
-  /* stagger внутри белой вставки, полностью scroll-driven */
-  const wu = clamp((u - 0.48) / 0.2, 0, 1);
-  stagger.forEach((el, i) => {
-    const r = smooth(i * 0.022, i * 0.022 + 0.18, wu);
-    el.style.opacity = r.toFixed(3);
-    el.style.transform = `translate3d(0, ${((1 - r) * 14).toFixed(1)}px, 0)`;
-  });
-  whiteRing.rotation.y = (u - 0.45) * 3.6 + 0.35;
-  whiteRing.rotation.x = -0.1 + (u - 0.45) * 0.25;
-
-  /* HUD */
-  const depth = Math.round(u * 21);
-  depthFill.style.height = (u * 100).toFixed(1) + '%';
-  depthNum.innerHTML = depth + '&nbsp;м';
-  const sec = u < 0.14 ? 0 : u < 0.31 ? 1 : u < 0.47 ? 2 : u < 0.72 ? 3 : 4;
-  idxNum.textContent = String(sec + 1).padStart(2, '0') + '/05';
-  if (sec !== section) { section = sec; burstSparks(ring.position); playChime(sec); }
-
-  /* атмосфера */
-  for (const m of smokePlanes) {
-    m.material.uniforms.uTime.value = time;
-    m.material.uniforms.uDensity.value = 0.55 + u * 0.35;
-    m.quaternion.copy(camera.quaternion);
-  }
-  dustMat.uniforms.uTime.value = time;
-  dustMat.uniforms.uOpacity.value = 0.16 + smooth(0, 0.35, u) * 0.1;
-  rayMat.uniforms.uTime.value = time;
-  rayMat.uniforms.uIntensity.value = smooth(0.08, 0.44, u);
-  grade.uniforms.uTime.value = time;
-
-  bokeh.enabled = !MOBILE && u > 0.37 && u < 0.455 && whiteOpacity < 0.05;
-  if (bokeh.enabled) bokeh.uniforms['focus'].value = camera.position.distanceTo(ring.position);
-}
-
-function sizeAll() {
-  const w = window.innerWidth, h = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(w, h, false);
-  composer.setPixelRatio(dpr);
-  composer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  dustMat.uniforms.uDpr.value = dpr;
-  burstMat.uniforms.uDpr.value = dpr;
-  const r = whiteCanvas.parentElement.getBoundingClientRect();
-  const ww = Math.max(1, r.width), wh = Math.max(1, r.height);
-  const aspect = ww / wh, halfH = 1.45;
-  whiteCam.left = -halfH * aspect; whiteCam.right = halfH * aspect;
-  whiteCam.top = halfH; whiteCam.bottom = -halfH;
-  whiteCam.updateProjectionMatrix();
-  whiteRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
-  whiteRenderer.setSize(ww, wh, false);
-}
-
-/* ---------- звук: тихий эмбиент + один мягкий chime ---------- */
-let audioCtx = null, master = null, muted = true, dripClock = 0;
-const icoMuted = document.getElementById('icoMuted');
-const icoSound = document.getElementById('icoSound');
-const muteBtn = document.getElementById('muteBtn');
-
-function syncMuteUI() {
-  icoMuted.hidden = !muted;
-  icoSound.hidden = muted;
-  muteBtn.setAttribute('aria-pressed', String(!muted));
-  muteBtn.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
-}
-function initAudio() {
-  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AC();
-    master = audioCtx.createGain();
-    master.gain.value = 0.42;
-    master.connect(audioCtx.destination);
-    const len = Math.floor(audioCtx.sampleRate * 3);
-    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-    const d = buf.getChannelData(0);
-    let brown = 0;
-    for (let i = 0; i < len; i++) {
-      brown = (brown + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-      d[i] = brown * 3.2;
-    }
-    const src = audioCtx.createBufferSource(); src.buffer = buf; src.loop = true;
-    const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200;
-    const wind = audioCtx.createGain(); wind.gain.value = 0.3;
-    src.connect(lp).connect(wind).connect(master); src.start();
-    muted = false;
-    syncMuteUI();
-  } catch (e) { /* аудио недоступно */ }
-}
-function playDrip() {
-  if (!audioCtx || muted) return;
-  const t = audioCtx.currentTime;
-  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-  o.type = 'sine';
-  const f = 620 + Math.random() * 480;
-  o.frequency.setValueAtTime(f, t);
-  o.frequency.exponentialRampToValueAtTime(f * 1.7, t + 0.09);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.07, t + 0.008);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-  o.connect(g).connect(master); o.start(t); o.stop(t + 0.26);
-}
-function playChime(n) {
-  if (!audioCtx || muted) return;
-  const t = audioCtx.currentTime;
-  const notes = [261.63, 293.66, 329.63, 392.0, 440.0];
-  [1, 1.5].forEach((mul, k) => {
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = 'sine';
-    o.frequency.value = notes[clamp(n, 0, 4)] * mul;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.04 / (k + 1), t + 0.02);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3 - k * 0.2);
-    o.connect(g).connect(master); o.start(t); o.stop(t + 1.4);
-  });
-}
-muteBtn.addEventListener('click', () => {
-  if (!audioCtx) { initAudio(); return; }
-  muted = !muted;
-  if (master) master.gain.setTargetAtTime(muted ? 0 : 0.42, audioCtx.currentTime, 0.08);
-  syncMuteUI();
+const whiteRenderer = new THREE.WebGLRenderer({
+  canvas: whiteCanvas,
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance'
 });
-syncMuteUI();
-const firstInteraction = (e) => {
-  if (e.target && e.target.closest && e.target.closest('#muteBtn')) return;
-  initAudio();
-  window.removeEventListener('pointerdown', firstInteraction);
-  window.removeEventListener('wheel', firstInteraction);
-  window.removeEventListener('keydown', firstInteraction);
-};
-window.addEventListener('pointerdown', firstInteraction, { passive: true });
-window.addEventListener('wheel', firstInteraction, { passive: true });
-window.addEventListener('keydown', firstInteraction, { passive: true });
+whiteRenderer.setPixelRatio(Math.min(devicePixelRatio || 1, DPR_CAP));
+whiteRenderer.setSize(640, 820, false);
+whiteRenderer.outputColorSpace = THREE.SRGBColorSpace;
+whiteRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+whiteRenderer.toneMappingExposure = 1.28;
+whiteRenderer.setClearColor(0x000000, 0);
 
-document.getElementById('ctaBtn').setAttribute('href',
-  'mailto:pay4ook@example.com?subject=' + encodeURIComponent('Забронировать просмотр — Эхо глубины'));
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.environment = envTex;
+whiteScene.environment = envTex;
 
-/* ---------- reduced-motion: статичная читаемая страница ---------- */
-sizeAll();
-if (REDUCED) {
-  for (const el of Object.values(panels)) { el.style.opacity = '1'; el.style.transform = 'none'; }
-  whiteInsert.style.opacity = '1';
-  stagger.forEach(el => { el.style.opacity = '1'; el.style.transform = 'none'; });
-  foot.style.opacity = '0.6';
-} else {
-  camera.position.copy(camCurve.getPoint(0));
-  camera.lookAt(lookCurve.getPoint(0));
-  updateScene(0, 0);
-  let running = true, last = performance.now(), elapsed = 0;
-  let fpsAcc = 0, fpsFrames = 0, tuned = false;
+/* -------------------- rock: PBR + fbm-strata fallback -------------------- */
+const texLoader = new THREE.TextureLoader();
+const ROCK_BASE = 'https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rock_boulder_cracked/rock_boulder_cracked_';
+const texState = { ok: 0, err: 0, total: 4, settled: false };
 
-  function frame(now) {
-    if (!running) return;
-    requestAnimationFrame(frame);
-    const dt = clamp((now - last) / 1000, 0, 0.05);
-    last = now;
-    elapsed += dt;
-    const alpha = 1 - Math.pow(1 - 0.08, dt * 60);
-    uTarget = scrollU();
-    uCur += (uTarget - uCur) * alpha;
-    updateScene(uCur, elapsed);
+function tuneTex(t, srgb) {
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3.5, 3.5);
+  t.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 1, 8);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
 
-    if (sparkL[0] >= 0) {
-      let dirty = false;
-      for (let i = 0; i < SPARK_MAX; i++) {
-        if (sparkL[i] > 0) {
-          sparkL[i] -= dt * 1.6;
-          sparkP[i * 3] += sparkV[i * 3] * dt;
-          sparkP[i * 3 + 1] += sparkV[i * 3 + 1] * dt;
-          sparkP[i * 3 + 2] += sparkV[i * 3 + 2] * dt;
-          sparkV[i * 3 + 1] -= dt * 0.25;
-          dirty = true;
-        }
+const rockMat = new THREE.MeshStandardMaterial({
+  color: 0x9fb4c0,
+  roughness: 0.96,
+  metalness: 0.02,
+  envMapIntensity: 0.35,
+  side: THREE.BackSide,
+  dithering: true
+});
+const floorMat = new THREE.MeshStandardMaterial({
+  color: 0x8fa1ad,
+  roughness: 0.98,
+  metalness: 0.02,
+  envMapIntensity: 0.22,
+  side: THREE.FrontSide,
+  dithering: true
+});
+const pedestalMat = new THREE.MeshStandardMaterial({
+  color: 0x9aaab5,
+  roughness: 0.92,
+  metalness: 0.02,
+  envMapIntensity: 0.25,
+  side: THREE.FrontSide,
+  dithering: true
+});
+
+function fallbackStrataMaterial(baseColor, side) {
+  // Procedural fbm strata fallback (banding + detail) — no cells/cells.
+  return new THREE.ShaderMaterial({
+    side,
+    uniforms: {
+      uColor: { value: new THREE.Color(baseColor) },
+      uIce: { value: new THREE.Color(0x86c7dd) },
+      uFogColor: { value: new THREE.Color(FOG_COLOR) },
+      uFogDensity: { value: FOG_DENSITY },
+      uTime: { value: 0 }
+    },
+    fog: false,
+    vertexShader: `varying vec3 vW;
+      varying vec3 vN;
+      varying vec2 vUv;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vW = wp.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vUv = uv;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `uniform vec3 uColor;
+      uniform vec3 uIce;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      varying vec3 vW;
+      varying vec3 vN;
+      varying vec2 vUv;
+
+      float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      float noise(vec3 p){
+        vec3 i=floor(p); vec3 f=fract(p); f=f*f*(3.0-2.0*f);
+        float n000=hash(i+vec3(0,0,0)); float n100=hash(i+vec3(1,0,0));
+        float n010=hash(i+vec3(0,1,0)); float n110=hash(i+vec3(1,1,0));
+        float n001=hash(i+vec3(0,0,1)); float n101=hash(i+vec3(1,0,1));
+        float n011=hash(i+vec3(0,1,1)); float n111=hash(i+vec3(1,1,1));
+        return mix(mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+                   mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),f.z);
       }
-      if (dirty) { burstGeo.attributes.position.needsUpdate = true; burstGeo.attributes.aLife.needsUpdate = true; }
-    }
-
-    dripClock -= dt;
-    if (dripClock <= 0) { playDrip(); dripClock = 3.0 + Math.random() * 5.0; }
-
-    composer.render();
-    if (+whiteInsert.style.opacity > 0.005) whiteRenderer.render(whiteScene, whiteCam);
-
-    fpsAcc += dt; fpsFrames++;
-    if (!tuned && fpsAcc > 3) {
-      tuned = true;
-      if (fpsFrames / fpsAcc < 48 && renderer.getPixelRatio() > 1.15) {
-        renderer.setPixelRatio(1.15);
-        composer.setPixelRatio(1.15);
-        whiteRenderer.setPixelRatio(1.15);
-        dustMat.uniforms.uDpr.value = 1.15;
-        burstMat.uniforms.uDpr.value = 1.15;
-        qualityEl.textContent = 'MQ';
+      float fbm(vec3 p){
+        float v=0.0; float a=0.55;
+        for(int i=0;i<5;i++){ v+=a*noise(p); p=p*2.1 + vec3(11.3,7.1,3.7); a*=0.55; }
+        return v;
       }
+      void main(){
+        vec3 N = normalize(vN);
+        vec3 p = vW * 0.55;
+        float n1 = fbm(p);
+        float n2 = fbm(p * 2.4 + 4.0);
+        float bands = sin((vW.y * 2.6 + n1 * 2.2) * 3.14159);
+        float strata = smoothstep(-0.15, 0.25, bands) * 0.18;
+        float macro = n1 * 0.35;
+        float detail = n2 * 0.22;
+        float dark = smoothstep(0.62, 0.18, n1 + detail * 0.5) * 0.18;
+        vec3 col = uColor * (0.58 + macro + detail + strata - dark);
+        col = mix(col, uColor * 0.45, smoothstep(0.75, 0.95, n2) * 0.15);
+        float crease = smoothstep(0.55, 0.78, n2) * (1.0 - abs(N.y));
+        col += uIce * crease * 0.06;
+        float e = 0.08;
+        float nx = fbm(p + vec3(e,0.0,0.0)) - fbm(p - vec3(e,0.0,0.0));
+        float ny = fbm(p + vec3(0.0,e,0.0)) - fbm(p - vec3(0.0,e,0.0));
+        float nz = fbm(p + vec3(0.0,0.0,e)) - fbm(p - vec3(0.0,0.0,e));
+        N = normalize(N + vec3(nx,ny,nz) * 0.35);
+        vec3 L = normalize(vec3(1.8, 3.5, 1.5));
+        vec3 V = normalize(cameraPosition - vW);
+        float diff = max(dot(N,L), 0.0);
+        float hemi = 0.55 + 0.45 * N.y;
+        float spec = pow(max(dot(reflect(-L,N), V), 0.0), 18.0) * 0.06;
+        col = col * (0.22 + hemi * 0.55 + diff * 0.55) + spec * vec3(0.75,0.86,0.92);
+        float fogF = 1.0 - exp(-uFogDensity * length(cameraPosition - vW) * 0.72);
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+        col = clamp(col, 0.0, 1.0);
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  });
+}
+
+let rockFallback = fallbackStrataMaterial(0x97a9b5, THREE.BackSide);
+let floorFallback = fallbackStrataMaterial(0x8f9faa, THREE.FrontSide);
+let pedestalFallback = fallbackStrataMaterial(0x98a8b3, THREE.FrontSide);
+
+function markTex(settledOk) {
+  texState.ok += settledOk ? 1 : 0;
+  texState.err += settledOk ? 0 : 1;
+  if (texState.ok + texState.err < texState.total || texState.settled) return;
+  texState.settled = true;
+  if (texState.ok === texState.total) {
+    // swap to PBR
+    rockMat.map = tuneTex(rockMat.map, true);
+    rockMat.normalMap = tuneTex(rockMat.normalMap, false);
+    rockMat.roughnessMap = tuneTex(rockMat.roughnessMap, false);
+    rockMat.displacementMap = tuneTex(rockMat.displacementMap, false);
+    rockMat.displacementScale = 0.25;
+    rockMat.normalScale = new THREE.Vector2(0.8, 0.8);
+    rockMat.needsUpdate = true;
+
+    floorMat.map = tuneTex(floorMat.map.clone(), true);
+    floorMat.normalMap = tuneTex(floorMat.normalMap.clone(), false);
+    floorMat.roughnessMap = tuneTex(floorMat.roughnessMap.clone(), false);
+    floorMat.normalScale = new THREE.Vector2(0.7, 0.7);
+    floorMat.needsUpdate = true;
+
+    pedestalMat.map = tuneTex(pedestalMat.map.clone(), true);
+    pedestalMat.normalMap = tuneTex(pedestalMat.normalMap.clone(), false);
+    pedestalMat.roughnessMap = tuneTex(pedestalMat.roughnessMap.clone(), false);
+    pedestalMat.normalScale = new THREE.Vector2(0.6, 0.6);
+    pedestalMat.needsUpdate = true;
+
+    caveWall.material = rockMat;
+    caveFloor.material = floorMat;
+    pedestal.material = pedestalMat;
+    outcrop.material = pedestalMat;
+  } else {
+    // keep procedural strata fallback
+    caveWall.material = rockFallback;
+    caveFloor.material = floorFallback;
+    pedestal.material = pedestalFallback;
+    outcrop.material = pedestalFallback;
+  }
+  console.log('[lamen] rock textures ok=' + texState.ok + ' err=' + texState.err + ' fallback=' + (texState.ok !== texState.total));
+}
+
+function loadRockTextures() {
+  const diff = texLoader.load(ROCK_BASE + 'diff_1k.jpg', () => markTex(true), undefined, () => markTex(false));
+  const nor = texLoader.load(ROCK_BASE + 'nor_gl_1k.jpg', () => markTex(true), undefined, () => markTex(false));
+  const rough = texLoader.load(ROCK_BASE + 'rough_1k.jpg', () => markTex(true), undefined, () => markTex(false));
+  const disp = texLoader.load(ROCK_BASE + 'disp_1k.jpg', () => markTex(true), undefined, () => markTex(false));
+  rockMat.map = diff;
+  rockMat.normalMap = nor;
+  rockMat.roughnessMap = rough;
+  rockMat.displacementMap = disp;
+  floorMat.map = diff;
+  floorMat.normalMap = nor;
+  floorMat.roughnessMap = rough;
+  pedestalMat.map = diff;
+  pedestalMat.normalMap = nor;
+  pedestalMat.roughnessMap = rough;
+}
+
+/* -------------------- cave geometry -------------------- */
+const caveGroup = new THREE.Group();
+scene.add(caveGroup);
+
+const wallGeo = new THREE.CylinderGeometry(VOID_R, VOID_R * 1.02, CEIL_Y - FLOOR_Y, 128, 64, true);
+wallGeo.translate(0, (CEIL_Y + FLOOR_Y) / 2, 0);
+const caveWall = new THREE.Mesh(wallGeo, rockFallback);
+caveWall.receiveShadow = false;
+caveGroup.add(caveWall);
+
+const floorGeo = new THREE.CircleGeometry(VOID_R * 1.02, 96);
+floorGeo.rotateX(-Math.PI / 2);
+floorGeo.translate(0, FLOOR_Y, 0);
+const caveFloor = new THREE.Mesh(floorGeo, floorFallback);
+caveGroup.add(caveFloor);
+
+const ceilGeo = new THREE.CircleGeometry(VOID_R * 1.0, 64);
+ceilGeo.rotateX(Math.PI / 2);
+ceilGeo.translate(0, CEIL_Y, 0);
+const caveCeil = new THREE.Mesh(ceilGeo, rockFallback.clone());
+caveGroup.add(caveCeil);
+
+// load PBR textures (fallback stays if any fail)
+loadRockTextures();
+
+/* -------------------- stalactites (irregular, non-emissive) -------------------- */
+const stalGroup = new THREE.Group();
+caveGroup.add(stalGroup);
+const stalMat = new THREE.MeshStandardMaterial({
+  color: 0x8f9eaa,
+  roughness: 0.96,
+  metalness: 0.02,
+  envMapIntensity: 0.18
+});
+function addStalactite(x, z, h, r) {
+  const seg = 7;
+  const geo = new THREE.CylinderGeometry(r * 0.18, r, h, seg, 6, true);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const t = (y + h / 2) / h;
+    const n = Math.sin(i * 12.3) * 0.18 + Math.cos(i * 7.7) * 0.12;
+    const wobble = (1 - t) * n * r;
+    pos.setX(i, pos.getX(i) + wobble);
+    pos.setZ(i, pos.getZ(i) + wobble * 0.7);
+  }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, stalMat);
+  m.position.set(x, CEIL_Y - h / 2 - 0.05, z);
+  m.rotation.y = (x * 1.3 + z * 0.7);
+  stalGroup.add(m);
+}
+const stalSeed = [[-2.2,-2.4,1.8,0.42], [2.0,-1.8,1.4,0.34], [1.8,2.3,2.1,0.48], [-2.6,1.4,1.2,0.28], [0.8,-2.9,1.0,0.24], [-0.6,2.8,1.6,0.36], [3.0,0.5,0.9,0.2], [-3.1,-0.6,1.1,0.25], [0.2,1.2,2.4,0.52], [-1.2,-0.8,0.8,0.18]];
+for (const s of stalSeed) addStalactite(s[0], s[1], s[2], s[3]);
+
+/* -------------------- crystals (embedded, weak glow) -------------------- */
+const crystalGroup = new THREE.Group();
+caveGroup.add(crystalGroup);
+const crystalMat = new THREE.MeshPhysicalMaterial({
+  color: 0xd8eef6,
+  metalness: 0.0,
+  roughness: 0.12,
+  transmission: 0.9,
+  thickness: 0.8,
+  ior: 1.6,
+  clearcoat: 0.4,
+  clearcoatRoughness: 0.2,
+  attenuationColor: new THREE.Color(0xa9d8ea),
+  attenuationDistance: 1.8,
+  transparent: true,
+  opacity: 0.95
+});
+const crystalGeo = new THREE.OctahedronGeometry(1, 0);
+const crystalSeeds = [
+  [-3.2, 1.2, -2.2, 0.22, 0.8], [3.4, 2.6, -1.0, 0.16, 0.6], [-2.8, 5.4, 2.0, 0.18, 0.7],
+  [3.1, 4.8, 2.3, 0.14, 0.5], [-1.6, 2.2, 3.3, 0.12, 0.5], [2.4, 1.6, 3.0, 0.15, 0.55],
+  [-3.7, 3.6, 0.6, 0.13, 0.45], [1.2, 6.4, -3.2, 0.17, 0.6]
+];
+for (const c of crystalSeeds) {
+  const m = new THREE.Mesh(crystalGeo, crystalMat);
+  m.position.set(c[0], c[1], c[2]);
+  m.scale.setScalar(c[3] * (1.1 + c[4]));
+  m.rotation.set(c[0]*0.3, c[2]*0.2, c[1]*0.15);
+  crystalGroup.add(m);
+}
+// weak crack-only glow (very subtle)
+const crackGlow = new THREE.PointLight(0x86c7dd, 0.8, 5, 2);
+crackGlow.position.set(-2.8, 2.6, -1.8);
+caveGroup.add(crackGlow);
+const crackGlow2 = new THREE.PointLight(0x86c7dd, 0.45, 4, 2);
+crackGlow2.position.set(2.6, 5.0, 2.0);
+caveGroup.add(crackGlow2);
+
+/* -------------------- outcrop + pedestal -------------------- */
+const outcropGeo = new THREE.CylinderGeometry(0.95, 1.45, 0.9, 10, 5, false);
+const outcropPos = outcropGeo.attributes.position;
+for (let i = 0; i < outcropPos.count; i++) {
+  const x = outcropPos.getX(i), y = outcropPos.getY(i), z = outcropPos.getZ(i);
+  const n = Math.sin(x * 4.2 + z * 3.1) * 0.08 + Math.cos(x * 2.4 - z * 5.2) * 0.05;
+  outcropPos.setX(i, x + n * 0.5);
+  outcropPos.setZ(i, z + n * 0.4);
+  if (y > 0.2) outcropPos.setY(i, y + Math.abs(n) * 0.35);
+}
+outcropGeo.computeVertexNormals();
+const outcrop = new THREE.Mesh(outcropGeo, pedestalFallback);
+outcrop.position.set(1.9, FLOOR_Y + 0.45, -1.2);
+caveGroup.add(outcrop);
+
+const pedestalGeo = new THREE.CylinderGeometry(0.62, 0.95, 0.72, 12, 4, false);
+const ppos = pedestalGeo.attributes.position;
+for (let i = 0; i < ppos.count; i++) {
+  const x = ppos.getX(i), y = ppos.getY(i), z = ppos.getZ(i);
+  const n = Math.sin(x * 6.1 + z * 4.3) * 0.03;
+  ppos.setX(i, x + n);
+  ppos.setZ(i, z + n * 0.6);
+  if (y > 0.15) ppos.setY(i, y + Math.max(0, n) * 0.8);
+}
+pedestalGeo.computeVertexNormals();
+const pedestal = new THREE.Mesh(pedestalGeo, pedestalFallback);
+pedestal.position.set(0.0, FLOOR_Y + 0.36, 0.0);
+caveGroup.add(pedestal);
+
+/* -------------------- ring -------------------- */
+function makeRing(scale = 1) {
+  const g = new THREE.Group();
+  const ptMat = new THREE.MeshStandardMaterial({
+    color: 0xd7dde2,
+    metalness: 1.0,
+    roughness: 0.15,
+    envMapIntensity: 1.8
+  });
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.085, 32, 120), ptMat);
+  band.rotation.x = Math.PI / 2;
+  g.add(band);
+
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.1, 24), ptMat);
+  seat.position.y = 0.86;
+  g.add(seat);
+
+  const prongGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.34, 10);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const pr = new THREE.Mesh(prongGeo, ptMat);
+    pr.position.set(Math.cos(a) * 0.14, 1.08, Math.sin(a) * 0.14);
+    pr.rotation.z = Math.cos(a) * 0.2;
+    pr.rotation.x = Math.sin(a) * 0.2;
+    g.add(pr);
+  }
+
+  const diamondMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.0,
+    roughness: 0.02,
+    transmission: 1.0,
+    thickness: 1.2,
+    ior: 2.42,
+    clearcoat: 1,
+    clearcoatRoughness: 0.02,
+    attenuationColor: new THREE.Color(0xf3fbff),
+    attenuationDistance: 2.2,
+    specularIntensity: 1,
+    specularColor: new THREE.Color(0xffffff),
+    envMapIntensity: 2.8
+  });
+  const diaGeo = new THREE.OctahedronGeometry(0.34, 0);
+  diaGeo.scale(1, 1.35, 1);
+  const dia = new THREE.Mesh(diaGeo, diamondMat);
+  dia.position.y = 1.2;
+  dia.castShadow = false;
+  g.add(dia);
+
+  const halo = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 48),
+    new THREE.MeshBasicMaterial({ color: 0xd6f0fb, transparent: true, opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  halo.rotation.x = -Math.PI / 2;
+  halo.position.y = 0.02;
+  g.add(halo);
+
+  g.scale.setScalar(scale);
+  g.userData.diamond = dia;
+  g.userData.band = band;
+  g.userData.halo = halo;
+  return g;
+}
+
+const ring = makeRing(1);
+scene.add(ring);
+
+const outcropAnchor = new THREE.Vector3(1.9, FLOOR_Y + 0.9 + 0.30, -1.2);
+const pedestalAnchor = new THREE.Vector3(0.0, FLOOR_Y + 0.72 + 0.30, 0.0);
+
+const ringLight = new THREE.PointLight(0xcfe8f2, 2.2, 8, 2);
+ringLight.position.set(0.8, 2.2, 1.4);
+scene.add(ringLight);
+const ringLight2 = new THREE.PointLight(0xfff5e6, 0.8, 6, 2);
+ringLight2.position.set(-1.4, 1.6, -0.8);
+scene.add(ringLight2);
+
+const heroSpot = new THREE.SpotLight(0xeaf6fb, 8, 18, Math.PI / 8, 0.45, 1.2);
+heroSpot.position.set(0.5, 6.2, 3.0);
+heroSpot.target.position.copy(outcropAnchor);
+scene.add(heroSpot);
+scene.add(heroSpot.target);
+
+const fill = new THREE.HemisphereLight(0xa9c3d2, 0x0a0f14, 0.18);
+scene.add(fill);
+
+/* -------------------- white scene ring -------------------- */
+const whiteRing = makeRing(1);
+whiteRing.position.set(0, -0.45, 0);
+whiteScene.add(whiteRing);
+const wKey = new THREE.DirectionalLight(0xffffff, 2.9);
+wKey.position.set(3, 5, 4);
+whiteScene.add(wKey);
+const wFill = new THREE.DirectionalLight(0xdde8ef, 1.0);
+wFill.position.set(-4, 2.5, 3);
+whiteScene.add(wFill);
+const wBack = new THREE.DirectionalLight(0xc8d8e5, 1.4);
+wBack.position.set(-2.5, 3.5, -3.5);
+whiteScene.add(wBack);
+const wAmb = new THREE.AmbientLight(0xffffff, 0.45);
+whiteScene.add(wAmb);
+const shadowPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(6, 6),
+  new THREE.ShadowMaterial({ opacity: 0.08 })
+);
+shadowPlane.rotation.x = -Math.PI / 2;
+shadowPlane.position.y = -0.45;
+whiteScene.add(shadowPlane);
+
+/* -------------------- atmosphere -------------------- */
+function makeSmokeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64,64,8,64,64,64);
+  g.addColorStop(0,'rgba(210,225,235,0.22)');
+  g.addColorStop(0.35,'rgba(180,200,215,0.12)');
+  g.addColorStop(1,'rgba(180,200,215,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,128,128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+const smokeTex = makeSmokeTexture();
+const smokeGroup = new THREE.Group();
+caveGroup.add(smokeGroup);
+const smokeMats = [];
+const smokePlanes = [];
+for (let i = 0; i < 2; i++) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: smokeTex,
+    color: 0xc8d8e2,
+    transparent: true,
+    opacity: 0.06,
+    depthWrite: false,
+    blending: THREE.NormalBlending
+  });
+  smokeMats.push(mat);
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.4), mat);
+  p.position.set(i === 0 ? -0.8 : 1.0, 2.2 + i * 2.0, -0.4 + i * 0.6);
+  p.rotation.y = i === 0 ? 0.25 : -0.2;
+  smokeGroup.add(p);
+  smokePlanes.push(p);
+}
+
+/* dust */
+const DUST_COUNT = MOBILE ? 110 : 240;
+const dustGeo = new THREE.BufferGeometry();
+const dustPos = new Float32Array(DUST_COUNT * 3);
+const dustVel = new Float32Array(DUST_COUNT);
+for (let i = 0; i < DUST_COUNT; i++) {
+  const a = Math.random() * Math.PI * 2;
+  const r = Math.random() * (VOID_R - 0.8);
+  dustPos[i * 3] = Math.cos(a) * r;
+  dustPos[i * 3 + 1] = FLOOR_Y + 0.2 + Math.random() * (CEIL_Y - FLOOR_Y - 0.4);
+  dustPos[i * 3 + 2] = Math.sin(a) * r;
+  dustVel[i] = 0.08 + Math.random() * 0.16;
+}
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+const dustMat = new THREE.PointsMaterial({
+  color: 0xdce8ee,
+  size: MOBILE ? 0.025 : 0.02,
+  transparent: true,
+  opacity: 0.26,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending
+});
+const dust = new THREE.Points(dustGeo, dustMat);
+caveGroup.add(dust);
+
+/* sparks (<=10) */
+const SPARK_MAX = 10;
+const sparkGeo = new THREE.BufferGeometry();
+const sparkPos = new Float32Array(SPARK_MAX * 3);
+const sparkVel = [];
+for (let i = 0; i < SPARK_MAX; i++) {
+  sparkPos[i*3+1] = -999;
+  sparkVel.push({v: new THREE.Vector3(), life: 0, max: 1});
+}
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+const sparkMat = new THREE.PointsMaterial({
+  color: 0xdff6ff,
+  size: 0.05,
+  transparent: true,
+  opacity: 0.0,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending
+});
+const sparks = new THREE.Points(sparkGeo, sparkMat);
+scene.add(sparks);
+
+function burstSparks(origin, count = 8) {
+  count = Math.min(count, SPARK_MAX);
+  for (let i = 0; i < count; i++) {
+    sparkPos[i*3] = origin.x + (Math.random() - 0.5) * 0.3;
+    sparkPos[i*3+1] = origin.y + (Math.random() - 0.5) * 0.2;
+    sparkPos[i*3+2] = origin.z + (Math.random() - 0.5) * 0.3;
+    sparkVel[i].v.set((Math.random()-0.5)*0.5, 0.2 + Math.random()*0.8, (Math.random()-0.5)*0.5);
+    sparkVel[i].life = 0.8 + Math.random() * 0.5;
+    sparkVel[i].max = sparkVel[i].life;
+  }
+  for (let i = count; i < SPARK_MAX; i++) { sparkPos[i*3+1] = -999; sparkVel[i].life = 0; }
+  sparkGeo.attributes.position.needsUpdate = true;
+  sparkMat.opacity = 0.9;
+}
+
+/* ray cones (2-3 weak additive) */
+const rayGroup = new THREE.Group();
+caveGroup.add(rayGroup);
+function makeRay(x, y, z, sx, sy, sz, rotX, rotZ, op) {
+  const geo = new THREE.ConeGeometry(0.55, 6.5, 24, 1, true);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xaed3e4) },
+      uOpacity: { value: op }
+    },
+    vertexShader: `varying vec2 vUv;
+      varying vec3 vP;
+      void main(){ vUv = uv; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv; varying vec3 vP;
+      void main(){
+        float along = clamp((vP.y + 3.25) / 6.5, 0.0, 1.0);
+        float radial = 1.0 - abs(vUv.x - 0.5) * 2.0;
+        float a = smoothstep(0.0, 0.25, radial) * smoothstep(0.0, 0.2, along) * (1.0 - along);
+        a *= uOpacity;
+        gl_FragColor = vec4(uColor, a);
+      }`
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x,y,z);
+  m.scale.set(sx,sy,sz);
+  m.rotation.x = rotX;
+  m.rotation.z = rotZ;
+  rayGroup.add(m);
+  return m;
+}
+const ray1 = makeRay(-0.4, 5.2, -0.2, 1.0, 1.0, 1.0, 0.15, 0.18, 0.07);
+const ray2 = makeRay(1.6, 4.8, 0.8, 0.8, 0.9, 0.8, -0.1, -0.22, 0.05);
+const ray3 = makeRay(-1.8, 6.2, 1.2, 0.6, 0.7, 0.6, 0.25, 0.35, 0.035);
+
+/* -------------------- postprocessing -------------------- */
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(state.width, state.height), 0.5, 0.5, 0.9);
+composer.addPass(bloomPass);
+
+const bokehPass = new BokehPass(scene, camera, {
+  focus: 2.2,
+  aperture: 0.00012,
+  maxblur: 0.006,
+  width: state.width,
+  height: state.height
+});
+bokehPass.enabled = false;
+composer.addPass(bokehPass);
+
+const gradePass = new ShaderPass({
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uDesat: { value: 0.85 },
+    uVignette: { value: 0.25 },
+    uGrain: { value: 0.03 },
+    uShadowLift: { value: 0.08 },
+    uBlue: { value: 0.06 }
+  },
+  vertexShader: `varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uDesat;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uShadowLift;
+    uniform float uBlue;
+    varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453123); }
+    void main(){
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb;
+      float lum = dot(col, vec3(0.2126,0.7152,0.0722));
+      float shadow = 1.0 - smoothstep(0.0, 0.45, lum);
+      col += vec3(-0.01, 0.01, 0.035) * shadow * uShadowLift * 2.2;
+      col = mix(col, col * vec3(0.96, 0.99, 1.04), uBlue);
+      float g = dot(col, vec3(0.333));
+      col = mix(vec3(g), col, 1.0 - uDesat * 0.55);
+      col = (col - 0.5) * 1.06 + 0.5;
+      vec2 p = vUv - 0.5;
+      float vig = smoothstep(0.85, 0.2, dot(p,p) * 1.35);
+      col *= mix(1.0 - uVignette, 1.0, vig);
+      float grain = (hash(vUv * vec2(1920.0,1080.0) + uTime * 60.0) - 0.5) * uGrain;
+      col += grain;
+      col = clamp(col, 0.0, 1.0);
+      gl_FragColor = vec4(col, tex.a);
+    }`
+});
+composer.addPass(gradePass);
+composer.addPass(new OutputPass());
+
+/* -------------------- camera path + collision clamp -------------------- */
+const camPoints = [
+  new THREE.Vector3( 0.0, 7.2, 4.2),
+  new THREE.Vector3(-1.4, 6.2, 3.8),
+  new THREE.Vector3(-2.6, 5.4, 2.2),
+  new THREE.Vector3(-2.0, 4.6, 0.6),
+  new THREE.Vector3(-0.6, 3.8, 2.8),
+  new THREE.Vector3( 1.8, 3.1, 2.8),
+  new THREE.Vector3( 2.8, 2.5, 1.0),
+  new THREE.Vector3( 1.8, 2.0, -1.2),
+  new THREE.Vector3( 0.2, 1.7, -2.0),
+  new THREE.Vector3(-1.4, 1.6, -0.8),
+  new THREE.Vector3(-0.6, 1.45, 1.2),
+  new THREE.Vector3( 0.0, 1.5, 2.6)
+];
+// Enforce control point constraints (radius xz <= 4.4, y in [1.4,7.5])
+for (const p of camPoints) {
+  const r = Math.hypot(p.x, p.z);
+  if (r > CAM_R_MAX) { const s = CAM_R_MAX / r; p.x *= s; p.z *= s; }
+  p.y = Math.max(1.4, Math.min(7.5, p.y));
+}
+const camCurve = new THREE.CatmullRomCurve3(camPoints, false, 'catmullrom', 0.35);
+
+const lookPoints = [
+  new THREE.Vector3(0.0, 4.2, 0.0),
+  new THREE.Vector3(0.8, 2.8, -0.4),
+  new THREE.Vector3(1.6, 1.5, -0.9),  // outcrop/ring area
+  new THREE.Vector3(0.8, 1.2, -0.2),
+  new THREE.Vector3(0.0, 1.1, 0.0),   // pedestal
+  new THREE.Vector3(0.0, 1.0, 0.0)
+];
+const lookCurve = new THREE.CatmullRomCurve3(lookPoints, false, 'catmullrom', 0.5);
+
+function clampCameraPoint(p) {
+  // y clamp
+  p.y = Math.max(CAM_Y_MIN, Math.min(CAM_Y_MAX, p.y));
+  // radial clamp
+  const r = Math.hypot(p.x, p.z);
+  if (r > CAM_R_CLAMP) {
+    const s = CAM_R_CLAMP / r;
+    p.x *= s; p.z *= s;
+  }
+  return p;
+}
+
+function testCameraPath() {
+  let minWall = Infinity;
+  let minFloor = Infinity;
+  let minCeil = Infinity;
+  let maxR = 0;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < 240; i++) {
+    const t = i / 239;
+    const p = camCurve.getPointAt(t).clone();
+    clampCameraPoint(p);
+    const r = Math.hypot(p.x, p.z);
+    const wall = VOID_R - r;
+    const floor = p.y - FLOOR_Y;
+    const ceil = CEIL_Y - p.y;
+    minWall = Math.min(minWall, wall);
+    minFloor = Math.min(minFloor, floor);
+    minCeil = Math.min(minCeil, ceil);
+    maxR = Math.max(maxR, r);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+    // assertions
+    console.assert(r < 4.8, 'camera radius too large at t=' + t.toFixed(3) + ' r=' + r.toFixed(3));
+    console.assert(p.y > 1.0 && p.y < 8.6, 'camera y out of bounds at t=' + t.toFixed(3) + ' y=' + p.y.toFixed(3));
+  }
+  const minClearance = Math.min(minWall, minFloor, minCeil);
+  const report = {
+    samples: 240,
+    minWallClearance: +minWall.toFixed(3),
+    minFloorClearance: +minFloor.toFixed(3),
+    minCeilClearance: +minCeil.toFixed(3),
+    minClearance: +minClearance.toFixed(3),
+    maxRadius: +maxR.toFixed(3),
+    minY: +minY.toFixed(3),
+    maxY: +maxY.toFixed(3),
+    ok: minClearance >= 0.4 && maxR < 4.8 && minY > 1.0 && maxY < 8.6
+  };
+  console.log('[lamen] camera-clearance', report);
+  // expose for automated checks
+  window.__lamenCameraTest = report;
+  return report;
+}
+const camTest = testCameraPath();
+
+/* -------------------- scroll / state -------------------- */
+function updateProgress() {
+  const max = Math.max(1, document.documentElement.scrollHeight - state.height);
+  state.targetProgress = clamp01(window.scrollY / max);
+}
+
+function currentSectionIndex() {
+  const mid = state.height * 0.45;
+  let idx = 0;
+  for (let i = 0; i < panels.length; i++) {
+    const r = panels[i].getBoundingClientRect();
+    if (r.top <= mid && r.bottom >= mid) { idx = i; break; }
+    if (r.top < mid) idx = i;
+  }
+  return idx;
+}
+
+function setHud() {
+  const idx = currentSectionIndex();
+  if (idx !== state.section) {
+    const prev = state.section;
+    state.section = idx;
+    // visual spark on section change
+    if (!REDUCED) burstSparks(ring.position.clone().add(new THREE.Vector3(0, 1.0, 0)), 8);
+  }
+  const p = panels[idx];
+  hudIndex.textContent = p.dataset.index || '01 / 06';
+  const d = p.dataset.depth || '0';
+  depthVal.textContent = d;
+  // depth fill: 0 at top (21m) to 1 at bottom (1m)
+  const depthNorm = 1 - (parseFloat(d) - 1) / (21 - 1);
+  depthFill.style.transform = `scaleY(${0.08 + depthNorm * 0.92})`;
+}
+
+function setWhiteMode(on) {
+  root.classList.toggle('white-mode', on);
+  depthRail.classList.toggle('hide', on);
+}
+
+/* -------------------- ring placement (continuous) -------------------- */
+function updateRing(t) {
+  // fixed on outcrop through light/macro, then continuous move to pedestal
+  // t is overall progress 0..1
+  const toPedestal = smooth(remap(t, 0.62, 0.80));
+  const pos = outcropAnchor.clone().lerp(pedestalAnchor, toPedestal);
+  // subtle hover/breath, no teleport
+  const hover = Math.sin(state.time * 0.7) * 0.008;
+  ring.position.copy(pos);
+  ring.position.y += hover;
+  // rotation: gentle, with a bit more reveal in macro
+  const macro = segment(t, 0.38, 0.50, 0.58, 0.66);
+  ring.rotation.y = 0.45 + t * 1.2 + macro * 0.35;
+  ring.rotation.x = -0.08 + Math.sin(state.time * 0.35) * 0.015;
+  ring.rotation.z = 0.02;
+
+  // scale subtly for macro intimacy
+  const s = 1 + macro * 0.06;
+  ring.scale.setScalar(s);
+
+  // light follows ring
+  ringLight.position.lerpVectors(
+    new THREE.Vector3(outcropAnchor.x - 0.8, outcropAnchor.y + 1.8, outcropAnchor.z + 1.8),
+    new THREE.Vector3(pedestalAnchor.x + 0.8, pedestalAnchor.y + 1.8, pedestalAnchor.z + 1.6),
+    toPedestal
+  );
+  ringLight.intensity = 2.0 + macro * 1.6;
+  ringLight2.position.lerpVectors(
+    new THREE.Vector3(outcropAnchor.x + 1.2, outcropAnchor.y + 1.0, outcropAnchor.z - 1.2),
+    new THREE.Vector3(pedestalAnchor.x - 1.2, pedestalAnchor.y + 1.2, pedestalAnchor.z - 1.0),
+    toPedestal
+  );
+  heroSpot.target.position.copy(ring.position);
+  heroSpot.intensity = 5.5 + macro * 5.0;
+}
+
+/* -------------------- white insert -------------------- */
+function updateWhiteInsert(t) {
+  // crossfade cave->white .45-.55 and back .62-.72
+  const inT = smooth(remap(t, 0.45, 0.55));
+  const outT = smooth(remap(t, 0.62, 0.72));
+  const whiteVis = clamp01(inT * (1 - outT));
+  whiteInsert.style.opacity = whiteVis.toFixed(3);
+  whiteInsert.style.transform = `translateY(${(1 - whiteVis) * 18}px)`;
+  setWhiteMode(whiteVis > 0.35);
+
+  // spec stagger
+  specSpans.forEach((el, i) => {
+    const s = clamp01(remap(whiteVis, 0.15 + i * 0.05, 0.45 + i * 0.05));
+    el.style.opacity = (0.25 + s * 0.75).toFixed(3);
+    el.style.transform = `translateY(${(1 - s) * 10}px)`;
+  });
+
+  // shadow
+  if (whiteShadow) {
+    whiteShadow.style.setProperty('--shadow-scale', (0.9 + whiteVis * 0.2).toFixed(3));
+    whiteShadow.style.setProperty('--shadow-op', (0.15 + whiteVis * 0.55).toFixed(3));
+    whiteShadow.style.setProperty('--shadow-y', ((1 - whiteVis) * 6).toFixed(1) + 'px');
+  }
+
+  return { whiteVis, inT, outT };
+}
+
+function renderWhite(whiteVis, inT, outT) {
+  if (whiteVis <= 0.01) return;
+  // camera roll 0->.5->0 on entry, small reverse on exit, synced to crossfade
+  const rollIn = Math.sin(inT * Math.PI) * 0.5;
+  const rollOut = Math.sin(outT * Math.PI) * -0.08;
+  const roll = rollIn + rollOut;
+  whiteRing.rotation.y = 0.55 + state.time * 0.18 + roll * 0.9;
+  whiteRing.rotation.x = -0.12 + roll * 0.35;
+  whiteRing.rotation.z = roll * 0.25;
+  whiteRing.position.y = -0.45 + Math.sin(state.time * 0.6) * 0.006;
+
+  // fit canvas size
+  const wrap = whiteCanvas.parentElement;
+  const w = Math.max(2, Math.floor(wrap.clientWidth * Math.min(devicePixelRatio || 1, DPR_CAP)));
+  const h = Math.max(2, Math.floor(wrap.clientHeight * Math.min(devicePixelRatio || 1, DPR_CAP)));
+  if (whiteCanvas.width !== w || whiteCanvas.height !== h) {
+    whiteRenderer.setSize(wrap.clientWidth, wrap.clientHeight, false);
+    whiteCamera.aspect = wrap.clientWidth / Math.max(1, wrap.clientHeight);
+    whiteCamera.updateProjectionMatrix();
+  }
+  whiteRenderer.render(whiteScene, whiteCamera);
+}
+
+/* -------------------- audio (ambience only) -------------------- */
+function ensureAudio() {
+  if (state.audio) return state.audio;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  const ctx = new Ctx();
+  const master = ctx.createGain();
+  master.gain.value = 0.0001;
+  master.connect(ctx.destination);
+
+  // quiet cave ambience: filtered noise + low drone
+  const bufferSize = 2 * ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+  noise.loop = true;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = 420;
+  lp.Q.value = 0.2;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 40;
+  const nGain = ctx.createGain();
+  nGain.gain.value = 0.22;
+  noise.connect(lp); lp.connect(hp); hp.connect(nGain); nGain.connect(master);
+
+  const osc = ctx.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.value = 58;
+  const osc2 = ctx.createOscillator();
+  osc2.type = 'sine';
+  osc2.frequency.value = 116;
+  const oGain = ctx.createGain();
+  oGain.gain.value = 0.035;
+  osc.connect(oGain); osc2.connect(oGain); oGain.connect(master);
+  noise.start();
+  osc.start();
+  osc2.start();
+
+  state.audio = { ctx, master };
+  return state.audio;
+}
+
+async function toggleSound() {
+  const a = ensureAudio();
+  if (!a) return;
+  if (a.ctx.state === 'suspended') await a.ctx.resume();
+  state.sound = !state.sound;
+  btnSound.setAttribute('aria-pressed', state.sound ? 'true' : 'false');
+  btnSound.textContent = state.sound ? 'звук вкл' : 'звук';
+  const now = a.ctx.currentTime;
+  a.master.gain.cancelScheduledValues(now);
+  a.master.gain.linearRampToValueAtTime(state.sound ? 0.35 : 0.0001, now + 0.6);
+}
+
+/* -------------------- quality -------------------- */
+function applyQuality() {
+  const dpr = Math.min(devicePixelRatio || 1, DPR_CAP) * state.quality;
+  renderer.setPixelRatio(dpr);
+  composer.setPixelRatio(dpr);
+  bloomPass.enabled = state.quality > 0.7;
+  const dustCount = Math.floor((MOBILE ? 110 : 240) * state.quality);
+  dust.geometry.setDrawRange(0, dustCount);
+  dust.visible = dustCount > 0;
+  sparkMat.size = 0.05 * state.quality;
+}
+function toggleQuality() {
+  state.quality = state.quality === 1 ? 0.6 : 1;
+  btnQuality.setAttribute('aria-pressed', state.quality < 1 ? 'true' : 'false');
+  btnQuality.textContent = state.quality < 1 ? 'качество 60%' : 'качество';
+  applyQuality();
+}
+
+/* -------------------- resize -------------------- */
+function resize() {
+  state.width = window.innerWidth;
+  state.height = window.innerHeight;
+  camera.aspect = state.width / state.height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(state.width, state.height, false);
+  composer.setSize(state.width, state.height);
+  bokehPass.setSize(state.width, state.height);
+  applyQuality();
+}
+
+/* -------------------- reduced motion -------------------- */
+function renderStatic() {
+  updateProgress();
+  state.progress = state.targetProgress;
+  setHud();
+  updateRing(state.progress);
+  const { whiteVis, inT, outT } = updateWhiteInsert(state.progress);
+  const p = camCurve.getPointAt(state.progress);
+  clampCameraPoint(p);
+  camera.position.copy(p);
+  const look = lookCurve.getPointAt(clamp01(state.progress * 1.1));
+  look.x = Math.max(-2.5, Math.min(2.5, look.x));
+  look.y = Math.max(0.6, Math.min(7.5, look.y));
+  look.z = Math.max(-2.5, Math.min(2.5, look.z));
+  camera.lookAt(look);
+  bokehPass.enabled = false;
+  renderer.toneMappingExposure = 1.06 * (1 - whiteVis * 0.85) + 0.15;
+  composer.render();
+  renderWhite(Math.max(whiteVis, 0.001), inT, outT);
+  root.style.setProperty('--scroll-p', state.progress.toFixed(4));
+}
+
+function setupReducedMotion() {
+  // static readable page: no continuous animation
+  resize();
+  renderStatic();
+  window.addEventListener('scroll', () => { renderStatic(); }, { passive: true });
+  window.addEventListener('resize', () => { resize(); renderStatic(); });
+  btnQuality.addEventListener('click', () => { toggleQuality(); renderStatic(); });
+  btnSound.addEventListener('click', toggleSound);
+}
+
+/* -------------------- main loop -------------------- */
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  state.time += dt;
+
+  updateProgress();
+  const prevP = state.progress;
+  state.progress = damp(state.progress, state.targetProgress, 6.5, dt); // ~0.08 feel
+  state.velocity = (state.progress - prevP) / Math.max(dt, 0.001);
+
+  // pointer parallax (subtle)
+  state.pointerX = damp(state.pointerX, state.pointerTX, 2.5, dt);
+  state.pointerY = damp(state.pointerY, state.pointerTY, 2.5, dt);
+
+  setHud();
+  updateRing(state.progress);
+
+  // camera
+  const camT = clamp01(state.progress);
+  const p = camCurve.getPointAt(camT);
+  clampCameraPoint(p);
+  camera.position.copy(p);
+  camera.position.x += state.pointerX * 0.35;
+  camera.position.y += state.pointerY * 0.12;
+  const lookT = clamp01(camT * 1.06);
+  const look = lookCurve.getPointAt(lookT);
+  // keep lookAt inside void
+  look.x = Math.max(-2.5, Math.min(2.5, look.x));
+  look.y = Math.max(0.6, Math.min(7.5, look.y));
+  look.z = Math.max(-2.5, Math.min(2.5, look.z));
+  camera.lookAt(look);
+
+  // bokeh only macro hall (light panel index 3)
+  const macro = segment(camT, 0.40, 0.50, 0.58, 0.66);
+  bokehPass.enabled = macro > 0.05 && state.quality > 0.7 && !MOBILE;
+  if (bokehPass.enabled) {
+    bokehPass.uniforms.focus.value = camera.position.distanceTo(ring.position);
+    bokehPass.uniforms.aperture.value = 0.00008 + macro * 0.00008;
+    bokehPass.uniforms.maxblur.value = 0.003 + macro * 0.008;
+  }
+
+  // atmosphere animation
+  for (let i = 0; i < smokePlanes.length; i++) {
+    const sp = smokePlanes[i];
+    sp.rotation.z = Math.sin(state.time * 0.08 + i) * 0.04;
+    sp.position.x += Math.sin(state.time * 0.05 + i * 1.7) * 0.0008;
+    sp.material.opacity = 0.045 + (i === 0 ? 0.015 : 0.01) * (0.7 + 0.3 * Math.sin(state.time * 0.12 + i));
+  }
+  // dust
+  const arr = dust.geometry.attributes.position.array;
+  for (let i = 0; i < DUST_COUNT; i++) {
+    let y = arr[i*3+1] + dustVel[i] * dt * 0.25;
+    arr[i*3] += Math.sin(state.time * 0.2 + i) * 0.0006;
+    arr[i*3+2] += Math.cos(state.time * 0.18 + i * 0.7) * 0.0006;
+    if (y > CEIL_Y - 0.3) y = FLOOR_Y + 0.3;
+    arr[i*3+1] = y;
+    // keep inside void
+    const rr = Math.hypot(arr[i*3], arr[i*3+2]);
+    const maxR = VOID_R - 0.8;
+    if (rr > maxR) { const s = maxR / rr; arr[i*3] *= s; arr[i*3+2] *= s; }
+  }
+  dust.geometry.attributes.position.needsUpdate = true;
+
+  // sparks
+  let anySpark = false;
+  for (let i = 0; i < SPARK_MAX; i++) {
+    if (sparkVel[i].life > 0) {
+      sparkVel[i].life -= dt;
+      sparkPos[i*3] += sparkVel[i].v.x * dt;
+      sparkPos[i*3+1] += sparkVel[i].v.y * dt;
+      sparkPos[i*3+2] += sparkVel[i].v.z * dt;
+      sparkVel[i].v.y -= dt * 0.25;
+      anySpark = true;
+    } else {
+      sparkPos[i*3+1] = -999;
     }
   }
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) running = false;
-    else if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); }
-  });
-  window.addEventListener('resize', sizeAll);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(sizeAll);
-  if (window.ResizeObserver) new ResizeObserver(sizeAll).observe(whiteCanvas.parentElement);
-  window.__lumen = { camera, ring, whiteRing, get u() { return uCur; }, get roll() { return rollCur; } };
+  if (anySpark) {
+    sparkGeo.attributes.position.needsUpdate = true;
+    sparkMat.opacity = Math.max(0, sparkMat.opacity - dt * 0.8);
+  } else {
+    sparkMat.opacity = 0;
+  }
+
+  // rays subtle pulse
+  ray1.material.uniforms.uOpacity.value = 0.06 + 0.015 * Math.sin(state.time * 0.25);
+  ray2.material.uniforms.uOpacity.value = 0.04 + 0.01 * Math.sin(state.time * 0.2 + 1.0);
+  ray3.material.uniforms.uOpacity.value = 0.03 + 0.008 * Math.sin(state.time * 0.18 + 2.0);
+
+  gradePass.uniforms.uTime.value = state.time;
+
+  // render
+  const { whiteVis, inT, outT } = updateWhiteInsert(camT);
+  // crossfade: dim cave when white is visible
+  renderer.toneMappingExposure = 1.06 * (1 - whiteVis * 0.85) + 0.15;
+  composer.render();
+  renderWhite(whiteVis, inT, outT);
+}
+
+/* -------------------- init -------------------- */
+function init() {
+  resize();
+  updateProgress();
+  state.progress = state.targetProgress;
+  setHud();
+  applyQuality();
+
+  window.addEventListener('scroll', updateProgress, { passive: true });
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', (e) => {
+    state.pointerTX = (e.clientX / state.width - 0.5) * 2;
+    state.pointerTY = (e.clientY / state.height - 0.5) * -2;
+  }, { passive: true });
+
+  btnQuality.addEventListener('click', toggleQuality);
+  btnSound.addEventListener('click', toggleSound);
+  // start audio on first interaction
+  const unlock = async () => {
+    if (!state.audio) ensureAudio();
+    if (state.audio && state.audio.ctx.state === 'suspended') {
+      // don't force sound on, just unlock context
+      try { await state.audio.ctx.resume(); if (!state.sound) { await state.audio.ctx.suspend(); } } catch (_) {}
+    }
+    window.removeEventListener('pointerdown', unlock);
+    window.removeEventListener('keydown', unlock);
+  };
+  window.addEventListener('pointerdown', unlock);
+  window.addEventListener('keydown', unlock);
+
+  // expose for tests
+  window.__lamen = { scene, camera, ring, state, camTest, renderer };
+
+  if (REDUCED) {
+    setupReducedMotion();
+    return;
+  }
   requestAnimationFrame(frame);
 }
+
+init();
