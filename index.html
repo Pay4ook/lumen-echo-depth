@@ -351,8 +351,12 @@ for(let i=0;i<8;i++){
  const a=i/8*Math.PI*2,r=.9+Math.random()*.5;m.position.set(Math.cos(a)*r,s*.4-.05,Math.sin(a)*r);
  m.castShadow=true;m.receiveShadow=true;scene.add(m);
 }
-const pedestal=new THREE.Mesh(rocky(new THREE.IcosahedronGeometry(1.12,4),.23),rockMat);
-pedestal.position.set(0,.45,0);pedestal.scale.set(.001,.001,.001);pedestal.castShadow=true;pedestal.receiveShadow=true;scene.add(pedestal);
+const pedestalGeo=new THREE.CylinderGeometry(.95,.72,.55,10,6,false);
+const ppos=pedestalGeo.attributes.position;
+for(let i=0;i<ppos.count;i++){const x=ppos.getX(i),y=ppos.getY(i),z=ppos.getZ(i),r=Math.hypot(x,z);const n=Math.sin(x*5.2+z*4.7)*.06+Math.sin(x*9.3-z*7.1)*.03; if(r>0.01){const rr=r*(1+n);ppos.setX(i,x/r*rr);ppos.setZ(i,z/r*rr);} ppos.setY(i,y+(Math.random()-.5)*.03);} 
+pedestalGeo.computeVertexNormals();
+const pedestal=new THREE.Mesh(pedestalGeo,rockMat);
+pedestal.position.set(0,.28,0);pedestal.scale.set(.001,.001,.001);pedestal.castShadow=true;pedestal.receiveShadow=true;scene.add(pedestal);
 
 const cryMat=new THREE.MeshPhysicalMaterial({color:0xbfe6f2,transmission:.85,ior:1.6,roughness:.15,thickness:1,attenuationColor:new THREE.Color(0x86c7dd),attenuationDistance:1.6,iridescence:.3,iridescenceIOR:1.3,emissive:0x86c7dd,emissiveIntensity:.12,envMapIntensity:.8});
 const cryLights=[],cryAnchors=[];
@@ -625,19 +629,19 @@ function frame(){
  camera.position.copy(pos);
  const t4=ss6(.70,.90,p);
  const lookY=4.45-3.15*ss6(.02,.78,p);
- const lookX=.16*t4;
- const lookZ=.7*t4;
- camera.lookAt(new THREE.Vector3(lookX,lookY-.02*t4,lookZ));
+ const lookX=.14*t4;
+ const lookZ=.78*t4;
+ camera.lookAt(new THREE.Vector3(lookX,lookY+.06*t4,lookZ));
  camera.rotateZ(.35*Math.sin(Math.PI*ss6(.42,.70,p)));
- ring.position.y=2.05-.52*t4;
- ring.position.x=.25*t4;
- ring.position.z=1.25*t4;
+ ring.position.y=2.05-.62*t4;
+ ring.position.x=.2*t4;
+ ring.position.z=1.35*t4;
  ring.rotation.x=-.3+(-Math.PI/2+.3)*t4;
  ring.rotation.y=p*2.2*(1-t4)+t4*.65;
  head.position.set(0,.61-.56*t4,.61*t4);
  head.rotation.x=(Math.PI/2)*t4;
- pedestal.position.set(.25*t4,.42,1.25*t4);
- pedestal.scale.set(.001+t4*.9,.001+t4*.45,.001+t4*.9);
+ pedestal.position.set(.2*t4,.28,1.35*t4);
+ pedestal.scale.set(.001+t4*1.05,.001+t4*1.0,.001+t4*1.05);
  const ow=ss6(.42,.50,p)*(1-ss6(.62,.70,p));
  white.style.opacity=ow.toFixed(3);white.style.pointerEvents=ow>.5?'auto':'none';
  document.body.classList.toggle('on-white',ow>.5);
